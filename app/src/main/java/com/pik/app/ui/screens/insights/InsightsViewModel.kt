@@ -73,7 +73,7 @@ class InsightsViewModel @Inject constructor(
             isLoading = false,
             summary = summary,
             categories = categories.associateBy { it.id },
-            canGoPrevious = summary.firstPeriod != null && selected.start > summary.firstPeriod.start,
+            canGoPrevious = summary.firstPeriod?.let { selected.start > it.start } == true,
             canGoNext = selected.start < current.start,
             currentPeriod = current,
         )
