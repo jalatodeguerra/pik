@@ -28,17 +28,20 @@ class SyncKeyWrapper @Inject constructor() {
     }
 
     /** The key, or null when the Keystore key is gone (a restored phone, a reset) or the value is damaged. */
-    fun unwrap(wrapped: String): ByteArray? = try {
-        val bytes = Base64.decode(wrapped, Base64.NO_WRAP)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(
-            Cipher.DECRYPT_MODE,
-            existingKey() ?: return null,
-            GCMParameterSpec(128, bytes.copyOfRange(0, IV_BYTES)),
-        )
-        cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES)
-    } catch (e: Exception) {
-        null
+    fun unwrap(wrapped: String): ByteArray? {
+        val key = try {
+            existingKey()
+        } catch (e: Exception) {
+            null
+        } ?: return null
+        return try {
+            val bytes = Base64.decode(wrapped, Base64.NO_WRAP)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes.copyOfRange(0, IV_BYTES)))
+            cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES)
+        } catch (e: Exception) {
+            null
+        }
     }
 
     fun deleteKey() {
