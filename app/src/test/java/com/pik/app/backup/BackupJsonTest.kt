@@ -15,7 +15,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
+import com.pik.app.domain.of
 
 class BackupJsonTest {
 

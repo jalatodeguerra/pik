@@ -6,7 +6,7 @@ import androidx.room.Query
 import androidx.room.Update
 import com.pik.app.domain.TransactionType
 import kotlinx.coroutines.flow.Flow
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 /** A transaction joined with the names/styles needed to show it in a list. */
 data class TransactionRow(

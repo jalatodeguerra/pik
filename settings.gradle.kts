@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Pik"
 include(":app")
+include(":shared")

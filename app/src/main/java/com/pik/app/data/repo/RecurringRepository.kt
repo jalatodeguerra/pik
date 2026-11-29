@@ -14,10 +14,14 @@ import com.pik.app.domain.RecurringKind
 import com.pik.app.domain.TransactionType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import java.time.LocalDate
-import java.time.YearMonth
+import kotlinx.datetime.LocalDate
+import com.pik.app.domain.YearMonth
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.pik.app.domain.plusMonths
+import com.pik.app.domain.withDayOfMonth
+import com.pik.app.domain.toEpochDay
+import com.pik.app.domain.now
 
 /** Everything the user edits on a bill, subscription or recurring income. */
 data class RecurringInput(

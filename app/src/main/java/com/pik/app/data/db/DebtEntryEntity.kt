@@ -5,7 +5,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.pik.app.domain.DebtEntryType
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 /**
  * Interest, a fee or an adjustment on a debt. Interest is stored as entries (what the lender

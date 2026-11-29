@@ -28,10 +28,11 @@ import com.pik.app.domain.importing.StatementRow
 import com.pik.app.domain.importing.TxRef
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.pik.app.domain.toEpochDay
 
 /** How many rows of a file are new in the Inbox and how many were already known. */
 data class FileImportResult(val added: Int, val alreadyKnown: Int)

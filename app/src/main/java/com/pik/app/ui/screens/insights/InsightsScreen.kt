@@ -63,7 +63,7 @@ import com.pik.app.ui.screens.activity.ActivityFocusRequest
 import com.pik.app.ui.theme.CategoryStyle
 import com.pik.app.ui.theme.PikColors
 import com.pik.app.ui.theme.PikNumberStyles
-import java.time.YearMonth
+import com.pik.app.domain.YearMonth
 
 @Composable
 fun InsightsScreen(

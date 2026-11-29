@@ -93,7 +93,7 @@ ALTER TABLE `debts` ADD COLUMN `installmentsPaidBefore` INTEGER
   instalment; smaller payments still lower the balance but are not counted as a rata. Left = total - paid
   (never below 0). The end month is the current month + left - 1 when this month's rata is already paid,
   otherwise the current month + left. The list and the detail page show "Instalment 18 of 60 · 42 left ·
-  ends March 2030" and a progress bar by instalments (`domain/Installments.kt`, unit tested).
+  ends March 2030" and a progress bar by instalments (`shared/src/commonMain/kotlin/com/pik/app/domain/Installments.kt`, unit tested).
 
 ### Balance rules
 
@@ -118,7 +118,7 @@ delete it, tapping a payment opens it for editing or deleting.
 
 ### Payoff simulation
 
-`PayoffSimulator` in `domain/PayoffSimulator.kt` is pure Kotlin. The first simulated month is the
+`PayoffSimulator` in `shared/src/commonMain/kotlin/com/pik/app/domain/PayoffSimulator.kt` is pure Kotlin. The first simulated month is the
 current month. Each month:
 
 1. interest is added to every open debt: `balance x TAN / 12`, rounded half up to the cent;
@@ -140,7 +140,7 @@ to 500 euros in 5 euro steps (higher if the saved value is higher).
 
 ## Payday month (period)
 
-`domain/Period.kt` is pure Kotlin. Given a date and the start day (1-28) it returns the period
+`shared/src/commonMain/kotlin/com/pik/app/domain/Period.kt` is pure Kotlin. Given a date and the start day (1-28) it returns the period
 `[start, endInclusive]`: with start day 27, 11 Nov 2026 is in 27 Oct - 26 Nov and 27 Nov starts
 27 Nov - 26 Dec. The label is the month name ("November") when the start day is 1, otherwise
 "27 Oct - 26 Nov". The period key is the calendar month of its start ("2026-10" for 27 Oct - 26 Nov).
@@ -173,7 +173,7 @@ foreign key to `categories` with ON DELETE CASCADE), `limitCents`, `startPeriod`
 
 ## Safe to spend
 
-One definition, `domain/SafeToSpend.kt`, used by Home and Plan:
+One definition, `shared/src/commonMain/kotlin/com/pik/app/domain/SafeToSpend.kt`, used by Home and Plan:
 
 ```
 plannedIncome = max(expected monthly income setting, income received this period + incomeStillDue)
@@ -190,7 +190,7 @@ planned income is the income received. Only the current period shows safe to spe
 
 ### debtPaymentsDue
 
-`DebtPaymentsDue` in `domain/SafeToSpend.kt` (unit tested). For every non-archived debt with
+`DebtPaymentsDue` in `shared/src/commonMain/kotlin/com/pik/app/domain/SafeToSpend.kt` (unit tested). For every non-archived debt with
 `remaining > 0` and the debt payments already logged to it in the current period (`paid`):
 
 ```
@@ -240,7 +240,7 @@ CREATE TABLE IF NOT EXISTS `recurring_rules` (`id` INTEGER PRIMARY KEY AUTOINCRE
 
 ### Dates: `RecurrenceCalculator`
 
-`domain/RecurrenceCalculator.kt` is pure Kotlin (unit tested: 31st, leap years, every 2 weeks, quarterly,
+`shared/src/commonMain/kotlin/com/pik/app/domain/RecurrenceCalculator.kt` is pure Kotlin (unit tested: 31st, leap years, every 2 weeks, quarterly,
 end by date and by count). Occurrence number *n* of a series is computed from the start and *n*, never from
 the previous date, so a clamped day does not drift: day 31 gives 31 Jan, 28 Feb, 31 Mar, 30 Apr, 31 May ...
 In a month that is too short the last day is used (28 or 29 Feb for 29, 30 and 31). A yearly 29 Feb is 28 Feb
@@ -325,7 +325,7 @@ opens the Recurring screen.
 
 Home has a **Spending** card (what you spent so far in the period, with a small line of how it built up day by
 day) and a **More** card with rows for Insights and Recurring. Both open the Insights screen. All the maths is in
-the pure `domain/InsightsCalculator.kt` (unit tested); the charts are drawn with Compose `Canvas` (no chart
+the pure `shared/src/commonMain/kotlin/com/pik/app/domain/InsightsCalculator.kt` (unit tested); the charts are drawn with Compose `Canvas` (no chart
 library) in `ui/screens/insights/InsightsCharts.kt`.
 
 - Everything uses **payday periods** (`Period`, the "Month starts on" setting), not calendar months. Only income
@@ -379,7 +379,7 @@ has no screen lock or biometric (`BiometricManager.canAuthenticate` is not `SUCC
 
 Settings -> Backup -> **Export CSV** saves every transaction for a spreadsheet (Excel, Google Sheets) with the file
 picker (`pik-transactions-YYYY-MM-DD.csv`). It is **not a backup**: only the JSON backup restores. Format
-(`domain/CsvExport.kt`, unit tested):
+(`shared/src/commonMain/kotlin/com/pik/app/domain/CsvExport.kt`, unit tested):
 
 - UTF-8 with a byte order mark (written first as U+FEFF, so Excel shows accents and the euro sign correctly),
   fields separated by **semicolons** (Italian Excel), lines end with CRLF.
@@ -434,6 +434,7 @@ to the project root (an absolute path also works).
 ```
 ./gradlew assembleDebug
 ./gradlew testDebugUnitTest lintDebug
+./gradlew :shared:jvmTest :shared:compileKotlinWasmJs
 ```
 
 The debug APK is written to `app/build/outputs/apk/debug/`. For a release build see "Release build".
@@ -450,15 +451,21 @@ Instrumented tests (`app/src/androidTest`, Room migration + balance query) run w
 ## Project structure
 
 ```
+shared/src/commonMain/kotlin/com/pik/app/domain/
+                the pure business logic (Kotlin Multiplatform module `:shared`, targets jvm and wasmJs, no
+                Android): Money, AmountInput (keypad), BalanceCalculator, BalanceCheck, ActivityFilter,
+                DateFormats (Italian / English names written out), Installments, Period, BudgetCalculator,
+                SafeToSpendCalculator, DebtCalculator / DebtPaymentsDue, PayoffSimulator, Apr,
+                RecurrenceCalculator / RecurringPlanner, ReminderTime, InsightsCalculator, DonutMath, CsvExport,
+                LockPolicy. Dates are kotlinx-datetime (`LocalDate`) and `YearMonth` from `DateTime.kt`.
+                Tests: shared/src/commonTest (and jvmTest). The Android app uses the jvm artifact.
+
 app/src/main/java/com/pik/app/
   data/db       Room entities, DAOs, converters, PikDatabase
   data/repo     repositories (the only thing ViewModels talk to)
   data/prefs    DataStore preferences (onboardingComplete, lastUsedAccountId, lastBackupEpochDay,
                 monthStartDay, expectedIncomeCents, extraPerMonthCents, payoffOrder, reminderHour, lockEnabled)
-  domain        pure Kotlin, no Android: Money, AmountInput (keypad), BalanceCalculator, BalanceCheck,
-                ActivityFilter, DateFormats (locale aware), Installments, Period, BudgetCalculator, SafeToSpendCalculator,
-                DebtCalculator / DebtPaymentsDue, PayoffSimulator, Apr, RecurrenceCalculator / RecurringPlanner,
-                ReminderTime, InsightsCalculator, DonutMath, CsvExport, LockPolicy
+  domain/importing  bank file / notification import (CSV, xlsx, notification text), JVM only so it stays here
   lock          AppLock (state, 60 second rule), BiometricAuth (BiometricPrompt wrapper), LockScreen overlay
   backup        backup file model and JSON (de)serialization with validation (org.json only)
   reminders     ReminderWorker (daily notification), ReminderScheduler (WorkManager), ReminderPermissions
@@ -488,7 +495,7 @@ phone language is Italian; existing categories are never renamed.
 - Money is always a `Long` number of **euro cents**. Never `Double` or `Float`.
 - Only EUR. Amounts are shown Italian style with the symbol after: `1.234,56 €`
   (thousands `.`, decimals `,`, non-breaking space, `€`). Formatting is done by hand in
-  `domain/Money.kt` and never depends on the phone's locale.
+  `shared/src/commonMain/kotlin/com/pik/app/domain/Money.kt` and never depends on the phone's locale.
 - A transaction date is a **calendar day** (`java.time.LocalDate`), stored as epoch day.
   It is not a timestamp. Only `createdAt` / `updatedAt` are epoch milliseconds.
 - Account balance is calculated, never stored:

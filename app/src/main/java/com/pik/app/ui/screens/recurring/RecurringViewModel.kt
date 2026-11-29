@@ -17,8 +17,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 import javax.inject.Inject
+import com.pik.app.domain.plusDays
+import com.pik.app.domain.now
 
 /** One day of the week strip with the number of items due on it. */
 data class WeekDayUi(val date: LocalDate, val dueCount: Int)

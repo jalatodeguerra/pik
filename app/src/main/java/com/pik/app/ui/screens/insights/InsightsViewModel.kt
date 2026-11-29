@@ -18,8 +18,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 import javax.inject.Inject
+import com.pik.app.domain.minusMonths
+import com.pik.app.domain.now
 
 data class InsightsUiState(
     val isLoading: Boolean = true,

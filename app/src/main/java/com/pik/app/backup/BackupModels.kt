@@ -9,7 +9,7 @@ import com.pik.app.domain.RecurrenceUnit
 import com.pik.app.domain.RecurringKind
 import com.pik.app.domain.TransactionType
 import com.pik.app.domain.importing.ImportSource
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 /** Plain copies of the database rows (all columns). No Room or Android types, so they are JVM testable. */
 data class BackupAccount(

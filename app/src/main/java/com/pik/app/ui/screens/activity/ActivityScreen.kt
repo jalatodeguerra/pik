@@ -56,7 +56,9 @@ import com.pik.app.domain.TransactionType
 import com.pik.app.ui.components.PikCard
 import com.pik.app.ui.components.TransactionListItem
 import com.pik.app.ui.theme.PikColors
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
+import com.pik.app.domain.toEpochDay
+import com.pik.app.domain.now
 
 @Composable
 fun ActivityScreen(

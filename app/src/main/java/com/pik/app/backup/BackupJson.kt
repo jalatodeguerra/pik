@@ -13,7 +13,7 @@ import com.pik.app.domain.TransactionType
 import com.pik.app.domain.importing.ImportSource
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 /**
  * Backup file format: one JSON object with the header fields and one array per table holding

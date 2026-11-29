@@ -46,7 +46,7 @@ import com.pik.app.ui.components.PikSecondaryButton
 import com.pik.app.ui.components.SectionTitle
 import com.pik.app.ui.theme.PikColors
 import com.pik.app.ui.theme.PikNumberStyles
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 @Composable
 fun RecurringScreen(

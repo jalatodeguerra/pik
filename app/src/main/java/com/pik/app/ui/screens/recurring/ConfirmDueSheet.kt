@@ -42,7 +42,8 @@ import com.pik.app.ui.components.PikMoneyField
 import com.pik.app.ui.components.PikPrimaryButton
 import com.pik.app.ui.components.PikSecondaryButton
 import com.pik.app.ui.theme.PikColors
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
+import com.pik.app.domain.now
 
 /**
  * The small sheet that confirms (or skips) one due occurrence. The amount is editable because bills vary,

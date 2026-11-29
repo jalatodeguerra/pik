@@ -9,10 +9,12 @@ import com.pik.app.domain.InsightTx
 import com.pik.app.domain.TransactionType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import java.time.LocalDate
-import java.time.YearMonth
+import kotlinx.datetime.LocalDate
+import com.pik.app.domain.YearMonth
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.pik.app.domain.toEpochDay
+import com.pik.app.domain.now
 
 @Singleton
 class TransactionRepository @Inject constructor(

@@ -47,7 +47,7 @@ import com.pik.app.domain.AccountType
 import com.pik.app.domain.DateFormats
 import com.pik.app.domain.Money
 import com.pik.app.domain.SafeToSpend
-import java.time.YearMonth
+import com.pik.app.domain.YearMonth
 import com.pik.app.ui.components.IconCircle
 import com.pik.app.ui.components.PikCard
 import com.pik.app.ui.components.PikPrimaryButton
@@ -58,7 +58,7 @@ import com.pik.app.ui.theme.PikNumberStyles
 import com.pik.app.ui.screens.recurring.ConfirmDueSheet
 import com.pik.app.ui.screens.recurring.DueItemUi
 import com.pik.app.ui.screens.recurring.DueRow
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 @Composable
 fun HomeScreen(

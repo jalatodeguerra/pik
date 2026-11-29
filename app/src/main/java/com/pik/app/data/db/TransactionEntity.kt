@@ -5,7 +5,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.pik.app.domain.TransactionType
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 /**
  * amountCents is positive for EXPENSE / INCOME / TRANSFER.

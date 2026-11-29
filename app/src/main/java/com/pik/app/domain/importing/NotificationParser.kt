@@ -1,6 +1,6 @@
 package com.pik.app.domain.importing
 
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 /**
  * Finds a card or wallet payment in the text of a notification. There are no sample notifications

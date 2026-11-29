@@ -6,6 +6,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.pik.app.domain.ReminderTime
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.datetime.toKotlinLocalDateTime
 import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -29,7 +30,7 @@ class ReminderScheduler @Inject constructor(
             REPEAT_HOURS, TimeUnit.HOURS,
             FLEX_HOURS, TimeUnit.HOURS,
         )
-            .setInitialDelay(ReminderTime.initialDelayMinutes(LocalDateTime.now(), hour), TimeUnit.MINUTES)
+            .setInitialDelay(ReminderTime.initialDelayMinutes(LocalDateTime.now().toKotlinLocalDateTime(), hour), TimeUnit.MINUTES)
             .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             WORK_NAME,

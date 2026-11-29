@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.datetime.toKotlinLocalDate
 import javax.inject.Inject
 
 /**
@@ -51,7 +52,7 @@ class ImportNotificationListener : NotificationListenerService() {
         scope.launch {
             try {
                 val app = preferences.importApps.first().forPackage(pkg) ?: return@launch
-                val date = Instant.ofEpochMilli(postTime).atZone(ZoneId.systemDefault()).toLocalDate()
+                val date = Instant.ofEpochMilli(postTime).atZone(ZoneId.systemDefault()).toLocalDate().toKotlinLocalDate()
                 val payment = NotificationParser.parse(app.source, title, body, date) ?: return@launch
                 val raw = (title + "\n" + body).trim()
                 val sourceKey = ImportKeys.notificationKey(pkg, key, postTime, raw)

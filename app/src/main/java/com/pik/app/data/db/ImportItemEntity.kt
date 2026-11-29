@@ -8,7 +8,7 @@ import com.pik.app.domain.importing.ImportDirection
 import com.pik.app.domain.importing.ImportSource
 import com.pik.app.domain.importing.ImportStatus
 import com.pik.app.domain.importing.ImportSuggestion
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 /**
  * A payment found by the automatic import (a notification or a statement file row) that the user has not

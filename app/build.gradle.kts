@@ -17,8 +17,8 @@ android {
         applicationId = "com.pik.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.8.0"
+        versionCode = 9
+        versionName = "0.8.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -95,6 +95,9 @@ room {
 }
 
 dependencies {
+    // Pure business logic (money, dates, budgets, payoff, recurrence...), shared with the web app.
+    implementation(project(":shared"))
+
     val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)
     androidTestImplementation(composeBom)
@@ -131,6 +134,7 @@ dependencies {
 
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.datetime)
 
     testImplementation(libs.junit)
     // org.json is only a stub in local unit tests, so use the real implementation there.

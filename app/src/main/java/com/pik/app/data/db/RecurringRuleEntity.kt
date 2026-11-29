@@ -10,7 +10,7 @@ import com.pik.app.domain.RecurrenceUnit
 import com.pik.app.domain.RecurringKind
 import com.pik.app.domain.RecurringRuleFacts
 import com.pik.app.domain.TransactionType
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 /**
  * A recurring rule: a bill, a subscription, a repeating income or the payment of a debt.

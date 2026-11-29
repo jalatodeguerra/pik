@@ -21,10 +21,12 @@ import com.pik.app.domain.TransactionType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
-import java.time.LocalDate
-import java.time.YearMonth
+import kotlinx.datetime.LocalDate
+import com.pik.app.domain.YearMonth
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.pik.app.domain.ofEpochDay
+import com.pik.app.domain.now
 
 /** Everything the user can edit on a debt (TAN is stored in aprBasisPoints). */
 data class DebtInput(

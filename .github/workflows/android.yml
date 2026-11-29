@@ -23,7 +23,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build, unit test, lint
-        run: ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug
+        run: ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug :shared:jvmTest :shared:compileKotlinWasmJs
 
       # Room writes the schema JSON during the build. Fail if it differs from the committed one,
       # and print the generated file so it can be committed.
