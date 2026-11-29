@@ -3,21 +3,24 @@ package com.pik.app.sync
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
-/** The primitives the sync format needs. The JVM implementation (javax.crypto) lives in jvmMain; the web app uses WebCrypto. */
+/**
+ * The primitives the sync format needs. The JVM implementation (javax.crypto) lives in jvmMain; the web app uses
+ * WebCrypto (wasmJsMain), which is asynchronous, so everything except [randomBytes] suspends.
+ */
 interface SyncCrypto {
     fun randomBytes(size: Int): ByteArray
 
     /** PBKDF2-HMAC-SHA256 of the UTF-8 bytes of [passphrase]; 32 bytes. */
-    fun pbkdf2(passphrase: String, salt: ByteArray, iterations: Int): ByteArray
+    suspend fun pbkdf2(passphrase: String, salt: ByteArray, iterations: Int): ByteArray
 
     /** AES-256-GCM, 128 bit tag, no associated data. Returns ciphertext followed by the tag. */
-    fun aesGcmEncrypt(key: ByteArray, nonce: ByteArray, plaintext: ByteArray): ByteArray
+    suspend fun aesGcmEncrypt(key: ByteArray, nonce: ByteArray, plaintext: ByteArray): ByteArray
 
     /** Throws [SyncCryptoException] when the tag does not match (wrong key or damaged data). */
-    fun aesGcmDecrypt(key: ByteArray, nonce: ByteArray, data: ByteArray): ByteArray
+    suspend fun aesGcmDecrypt(key: ByteArray, nonce: ByteArray, data: ByteArray): ByteArray
 
-    fun gzip(data: ByteArray): ByteArray
-    fun gunzip(data: ByteArray): ByteArray
+    suspend fun gzip(data: ByteArray): ByteArray
+    suspend fun gunzip(data: ByteArray): ByteArray
 }
 
 /** The contents of pik-sync.json (plaintext): everything needed to derive the key from the passphrase. */
@@ -38,7 +41,7 @@ class SyncCipher(private val crypto: SyncCrypto, private val key: ByteArray) {
     fun exportKey(): ByteArray = key.copyOf()
 
     /** Encrypts [plain]; gzip is applied first unless [compress] is false. */
-    fun seal(plain: ByteArray, compress: Boolean = true): ByteArray {
+    suspend fun seal(plain: ByteArray, compress: Boolean = true): ByteArray {
         val payload = if (compress) crypto.gzip(plain) else plain
         val nonce = crypto.randomBytes(NONCE_BYTES)
         val encrypted = crypto.aesGcmEncrypt(key, nonce, payload)
@@ -46,7 +49,7 @@ class SyncCipher(private val crypto: SyncCrypto, private val key: ByteArray) {
     }
 
     /** Decrypts a file written by [seal]. Gzip is detected by its 1f 8b header. Throws [SyncCryptoException]. */
-    fun open(file: ByteArray): ByteArray {
+    suspend fun open(file: ByteArray): ByteArray {
         if (file.size < MAGIC.size + NONCE_BYTES + TAG_BYTES) throw SyncCryptoException("File too short")
         for (i in MAGIC.indices) if (file[i] != MAGIC[i]) throw SyncCryptoException("Not a Pik sync file")
         val nonce = file.copyOfRange(MAGIC.size, MAGIC.size + NONCE_BYTES)
@@ -68,7 +71,7 @@ class SyncCipher(private val crypto: SyncCrypto, private val key: ByteArray) {
 class SyncVault(private val crypto: SyncCrypto) {
 
     /** A new header (random salt) and the key for [passphrase]. */
-    fun create(passphrase: String, iterations: Int = ITERATIONS): Pair<SyncHeader, SyncCipher> {
+    suspend fun create(passphrase: String, iterations: Int = ITERATIONS): Pair<SyncHeader, SyncCipher> {
         val salt = crypto.randomBytes(SALT_BYTES)
         val key = crypto.pbkdf2(passphrase, salt, iterations)
         val cipher = SyncCipher(crypto, key)
@@ -77,13 +80,13 @@ class SyncVault(private val crypto: SyncCrypto) {
     }
 
     /** The key for [passphrase], or null when the passphrase is wrong. Takes about as long as [create]. */
-    fun unlock(header: SyncHeader, passphrase: String): SyncCipher? {
+    suspend fun unlock(header: SyncHeader, passphrase: String): SyncCipher? {
         val key = crypto.pbkdf2(passphrase, header.salt, header.iterations)
         return cipherForKey(key, header)
     }
 
     /** Checks a key that was derived earlier against the header (null when the header belongs to another key). */
-    fun cipherForKey(key: ByteArray, header: SyncHeader): SyncCipher? {
+    suspend fun cipherForKey(key: ByteArray, header: SyncHeader): SyncCipher? {
         val cipher = SyncCipher(crypto, key)
         val text = try {
             cipher.open(header.keyCheck).decodeToString()

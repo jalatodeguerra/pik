@@ -1,0 +1,57 @@
+name: Web app
+
+# Builds the read-only web app and publishes it to GitHub Pages (https://jalatodeguerra.github.io/pik/).
+# Needs: Settings -> Pages -> Source = "GitHub Actions". If the "github-pages" environment limits deployment
+# branches, allow the branches below.
+on:
+  push:
+    branches:
+      - claude/project-thread-hklwvs
+      - claude/project-thread-014y8q
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # The build configures the Android module too, which needs the SDK location.
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Test the shared module and build the web app
+        run: ./gradlew --no-daemon :shared:jvmTest :web:wasmJsBrowserDistribution
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/build/dist/wasmJs/productionExecutable
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

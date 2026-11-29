@@ -1,5 +1,6 @@
 package com.pik.app.sync
 
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,7 +17,7 @@ class SyncEngineTest {
     private var time = 10_000L
 
     init {
-        val (header, c) = SyncVault(crypto).create("pw", iterations = 100_000)
+        val (header, c) = runBlocking { SyncVault(crypto).create("pw", iterations = 100_000) }
         cipher = c
         storage.files[SyncNames.HEADER] = SyncJson.encodeHeader(header).encodeToByteArray()
         storage.versions[SyncNames.HEADER] = 1
@@ -139,7 +140,7 @@ class SyncEngineTest {
         val (header, c) = SyncVault(crypto).create("pw", iterations = 100_000)
         storage.files[SyncNames.HEADER] = SyncJson.encodeHeader(header).encodeToByteArray(); storage.versions[SyncNames.HEADER] = 1
         val engine = SyncEngine(storage, b.store, b.state, c, "B", { time })
-        fun put2(deviceId: String, seq: Long, vararg records: SyncRecord) {
+        suspend fun put2(deviceId: String, seq: Long, vararg records: SyncRecord) {
             val n = SyncNames.change(deviceId, seq)
             storage.files[n] = c.seal(SyncJson.encodeBatch(ChangeBatch(deviceId, seq, 1, records.toList())).encodeToByteArray())
             storage.versions[n] = 1

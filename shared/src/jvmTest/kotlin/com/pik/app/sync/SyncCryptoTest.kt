@@ -1,5 +1,6 @@
 package com.pik.app.sync
 
+import kotlinx.coroutines.test.runTest
 import java.util.HexFormat
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -15,7 +16,7 @@ class SyncCryptoTest {
     private val crypto = JvmSyncCrypto()
 
     @Test
-    fun pbkdf2KnownAnswer() {
+    fun pbkdf2KnownAnswer() = runTest {
         // Widely published vectors for PBKDF2-HMAC-SHA256, password "password", salt "salt".
         assertEquals(
             "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b",
@@ -41,7 +42,7 @@ class SyncCryptoTest {
     }
 
     @Test
-    fun pbkdf2UsesUtf8OfThePassphrase() {
+    fun pbkdf2UsesUtf8OfThePassphrase() = runTest {
         val salt = ByteArray(16) { (it * 7).toByte() }
         for (pass in listOf("correct horse", "pässwörd €ñ 日本語")) {
             assertContentEquals(referencePbkdf2(pass, salt, 1000), crypto.pbkdf2(pass, salt, 1000))
@@ -49,7 +50,7 @@ class SyncCryptoTest {
     }
 
     @Test
-    fun aesGcmKnownAnswer() {
+    fun aesGcmKnownAnswer() = runTest {
         // NIST GCM test case 14-style vector (AES-256, zero key, zero nonce, zero plaintext block).
         val key = ByteArray(32)
         val nonce = ByteArray(12)
@@ -58,10 +59,10 @@ class SyncCryptoTest {
         assertContentEquals(ByteArray(16), crypto.aesGcmDecrypt(key, nonce, out))
     }
 
-    private fun cipher(passphrase: String = "secret"): Pair<SyncHeader, SyncCipher> = SyncVault(crypto).create(passphrase, iterations = 100_000)
+    private suspend fun cipher(passphrase: String = "secret"): Pair<SyncHeader, SyncCipher> = SyncVault(crypto).create(passphrase, iterations = 100_000)
 
     @Test
-    fun sealOpenRoundTripWithAndWithoutCompression() {
+    fun sealOpenRoundTripWithAndWithoutCompression() = runTest {
         val (_, c) = cipher()
         val text = "{\"hello\":\"wörld ".repeat(500).encodeToByteArray()
         for (compress in listOf(true, false)) {
@@ -73,7 +74,7 @@ class SyncCryptoTest {
     }
 
     @Test
-    fun nonceIsFreshEveryTime() {
+    fun nonceIsFreshEveryTime() = runTest {
         val (_, c) = cipher()
         val a = c.seal("x".encodeToByteArray())
         val b = c.seal("x".encodeToByteArray())
@@ -81,7 +82,7 @@ class SyncCryptoTest {
     }
 
     @Test
-    fun tamperedOrTruncatedOrForeignFilesAreRejected() {
+    fun tamperedOrTruncatedOrForeignFilesAreRejected() = runTest {
         val (_, c) = cipher()
         val sealed = c.seal("payload".encodeToByteArray())
         val flipped = sealed.copyOf().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() }
@@ -91,7 +92,7 @@ class SyncCryptoTest {
     }
 
     @Test
-    fun wrongPassphraseIsDetectedByTheKeyCheck() {
+    fun wrongPassphraseIsDetectedByTheKeyCheck() = runTest {
         val vault = SyncVault(crypto)
         val (header, created) = vault.create("right one", iterations = 100_000)
         val ok = vault.unlock(header, "right one")
@@ -102,7 +103,7 @@ class SyncCryptoTest {
     }
 
     @Test
-    fun anotherDevicesFileOpensWithTheSameDerivedKey() {
+    fun anotherDevicesFileOpensWithTheSameDerivedKey() = runTest {
         val vault = SyncVault(crypto)
         val (header, created) = vault.create("pw", iterations = 100_000)
         val sealed = created.seal("data".encodeToByteArray())

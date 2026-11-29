@@ -17,7 +17,7 @@ class JvmSyncCrypto(private val random: SecureRandom = SecureRandom()) : SyncCry
 
     override fun randomBytes(size: Int): ByteArray = ByteArray(size).also { random.nextBytes(it) }
 
-    override fun pbkdf2(passphrase: String, salt: ByteArray, iterations: Int): ByteArray {
+    override suspend fun pbkdf2(passphrase: String, salt: ByteArray, iterations: Int): ByteArray {
         val chars = passphrase.toCharArray()
         val spec = PBEKeySpec(chars, salt, iterations, 256)
         try {
@@ -29,13 +29,13 @@ class JvmSyncCrypto(private val random: SecureRandom = SecureRandom()) : SyncCry
         }
     }
 
-    override fun aesGcmEncrypt(key: ByteArray, nonce: ByteArray, plaintext: ByteArray): ByteArray {
+    override suspend fun aesGcmEncrypt(key: ByteArray, nonce: ByteArray, plaintext: ByteArray): ByteArray {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
         return cipher.doFinal(plaintext)
     }
 
-    override fun aesGcmDecrypt(key: ByteArray, nonce: ByteArray, data: ByteArray): ByteArray {
+    override suspend fun aesGcmDecrypt(key: ByteArray, nonce: ByteArray, data: ByteArray): ByteArray {
         try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
@@ -45,13 +45,13 @@ class JvmSyncCrypto(private val random: SecureRandom = SecureRandom()) : SyncCry
         }
     }
 
-    override fun gzip(data: ByteArray): ByteArray {
+    override suspend fun gzip(data: ByteArray): ByteArray {
         val out = ByteArrayOutputStream()
         GZIPOutputStream(out).use { it.write(data) }
         return out.toByteArray()
     }
 
-    override fun gunzip(data: ByteArray): ByteArray = try {
+    override suspend fun gunzip(data: ByteArray): ByteArray = try {
         GZIPInputStream(ByteArrayInputStream(data)).use { it.readBytes() }
     } catch (e: java.io.IOException) {
         throw SyncCryptoException("Damaged data", e)

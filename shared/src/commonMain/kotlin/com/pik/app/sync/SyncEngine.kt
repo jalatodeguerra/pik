@@ -24,51 +24,36 @@ class SyncEngine(
     private val maxChangeFiles: Int = DEFAULT_MAX_CHANGE_FILES,
     private val snapshotIntervalMillis: Long = DEFAULT_SNAPSHOT_INTERVAL_MILLIS,
 ) {
+    /** Everything the pull phase learned, which the push and compact phases continue with. */
+    private class Pulled(
+        val progress: SyncProgress,
+        val files: List<RemoteFile>,
+        val snapshotFile: RemoteFile?,
+        val changeFiles: List<Triple<String, Long, RemoteFile>>,
+        val incoming: List<SyncRecord>,
+        val result: RecordApplier.Result,
+        val pulledFiles: Int,
+    )
+
+    /**
+     * Pull only: reads the snapshot and the change files of the other devices into the store and never writes to
+     * (or deletes from) the storage. For a read-only client such as the web app.
+     */
+    suspend fun pull(): SyncReport {
+        val pulled = pullPhase()
+        return SyncReport(pulled.pulledFiles, pulled.result.applied, 0, false, pulled.progress.pending.size)
+    }
+
     suspend fun sync(): SyncReport {
-        var progress = stateStore.load()
-        val files = storage.list()
-        if (files.none { it.name == SyncNames.HEADER }) throw SyncNotConfiguredException()
-
-        // ---- pull ----
-        val incoming = ArrayList<SyncRecord>(progress.pending)
+        val pulled = pullPhase()
+        var progress = pulled.progress
+        val files = pulled.files
+        val snapshotFile = pulled.snapshotFile
+        val changeFiles = pulled.changeFiles
+        val incoming = pulled.incoming
+        val result = pulled.result
+        val pulledFiles = pulled.pulledFiles
         val applied = progress.lastApplied.toMutableMap()
-        var snapshotVersion = progress.snapshotVersion
-        var pulledFiles = 0
-
-        val snapshotFile = files.firstOrNull { it.name == SyncNames.SNAPSHOT }
-        if (snapshotFile != null && snapshotFile.version != progress.snapshotVersion) {
-            val bytes = storage.read(SyncNames.SNAPSHOT)
-            if (bytes != null) {
-                val snapshot = SyncJson.decodeSnapshot(cipher.open(bytes).decodeToString())
-                incoming += snapshot.records
-                for ((device, seq) in snapshot.seqs) {
-                    if (device != deviceId) applied[device] = maxOf(applied[device] ?: 0L, seq)
-                }
-                snapshotVersion = snapshotFile.version
-                pulledFiles++
-            }
-        }
-
-        val changeFiles = files.mapNotNull { f -> SyncNames.parseChange(f.name)?.let { (d, s) -> Triple(d, s, f) } }
-        val others = changeFiles.filter { it.first != deviceId }
-            .sortedWith(compareBy({ it.first }, { it.second }))
-        val blocked = mutableSetOf<String>() // a device whose next file vanished (compacted): its snapshot comes next time
-        for ((device, seq, file) in others) {
-            if (device in blocked || seq <= (applied[device] ?: 0L)) continue
-            val bytes = storage.read(file.name)
-            if (bytes == null) {
-                blocked += device
-                continue
-            }
-            val batch = SyncJson.decodeBatch(cipher.open(bytes).decodeToString())
-            incoming += batch.records
-            applied[device] = seq
-            pulledFiles++
-        }
-
-        val result = RecordApplier(store, deviceId, now).apply(incoming)
-        progress = progress.copy(lastApplied = applied, snapshotVersion = snapshotVersion, pending = result.pending)
-        stateStore.save(progress)
 
         // ---- push ----
         val records = if (progress.initialPushDone) {
@@ -126,6 +111,54 @@ class SyncEngine(
             }
         }
         return SyncReport(pulledFiles, result.applied, pushed, snapshotWritten, progress.pending.size)
+    }
+
+    private suspend fun pullPhase(): Pulled {
+        var progress = stateStore.load()
+        val files = storage.list()
+        if (files.none { it.name == SyncNames.HEADER }) throw SyncNotConfiguredException()
+
+        // ---- pull ----
+        val incoming = ArrayList<SyncRecord>(progress.pending)
+        val applied = progress.lastApplied.toMutableMap()
+        var snapshotVersion = progress.snapshotVersion
+        var pulledFiles = 0
+
+        val snapshotFile = files.firstOrNull { it.name == SyncNames.SNAPSHOT }
+        if (snapshotFile != null && snapshotFile.version != progress.snapshotVersion) {
+            val bytes = storage.read(SyncNames.SNAPSHOT)
+            if (bytes != null) {
+                val snapshot = SyncJson.decodeSnapshot(cipher.open(bytes).decodeToString())
+                incoming += snapshot.records
+                for ((device, seq) in snapshot.seqs) {
+                    if (device != deviceId) applied[device] = maxOf(applied[device] ?: 0L, seq)
+                }
+                snapshotVersion = snapshotFile.version
+                pulledFiles++
+            }
+        }
+
+        val changeFiles = files.mapNotNull { f -> SyncNames.parseChange(f.name)?.let { (d, s) -> Triple(d, s, f) } }
+        val others = changeFiles.filter { it.first != deviceId }
+            .sortedWith(compareBy({ it.first }, { it.second }))
+        val blocked = mutableSetOf<String>() // a device whose next file vanished (compacted): its snapshot comes next time
+        for ((device, seq, file) in others) {
+            if (device in blocked || seq <= (applied[device] ?: 0L)) continue
+            val bytes = storage.read(file.name)
+            if (bytes == null) {
+                blocked += device
+                continue
+            }
+            val batch = SyncJson.decodeBatch(cipher.open(bytes).decodeToString())
+            incoming += batch.records
+            applied[device] = seq
+            pulledFiles++
+        }
+
+        val result = RecordApplier(store, deviceId, now).apply(incoming)
+        progress = progress.copy(lastApplied = applied, snapshotVersion = snapshotVersion, pending = result.pending)
+        stateStore.save(progress)
+        return Pulled(progress, files, snapshotFile, changeFiles, incoming, result, pulledFiles)
     }
 
     companion object {

@@ -394,7 +394,7 @@ picker (`pik-transactions-YYYY-MM-DD.csv`). It is **not a backup**: only the JSO
 ## Sync with Google Drive
 
 Settings -> **Sync with Google Drive** keeps the data of several devices in step (milestone 3 of the web app plan; the
-web app itself comes later). It is off until you turn it on.
+read-only web app is described in "Web app"). It is off until you turn it on.
 
 - **Where**: the hidden `appDataFolder` of your own Google Drive (scope `drive.appdata`): only Pik can see those files,
   they do not show in the Drive app and do not use any server of ours.
@@ -416,6 +416,39 @@ code is in `shared/.../sync` (format, merge, engine, crypto, unit tested on the 
 over plain HTTPS, Keystore, WorkManager). **Google setup (once)**: in Google Cloud create an OAuth client of type
 Android for package `com.pik.app` with the SHA-1 of the signing key (the debug key is `app/pik-debug.keystore`; add
 the release key's SHA-1 too), enable the Drive API and add the `drive.appdata` scope to the consent screen.
+
+## Web app (read only)
+
+A browser version of Pik that shows what the phone syncs to Google Drive: **https://jalatodeguerra.github.io/pik/**.
+It is read only: it never writes to or deletes anything in Drive, and it cannot add or edit transactions.
+
+- **Sign in**: "Sign in with Google" (Google Identity Services, scope `drive.appdata`, client id in
+  `web/.../Session.kt`). The access token stays in memory.
+- **Passphrase**: asked every time the page is opened. It is never stored; neither is the derived key. The key is
+  derived with WebCrypto PBKDF2 (600000 rounds, takes a few seconds), then every file is decrypted (AES-GCM) and
+  unzipped in the browser. Nothing is written to localStorage or IndexedDB except four non-secret settings (below).
+- **Screens**: Home (balances, you have / you owe, safe to spend, due soon, recent), Activity (month navigation, search,
+  filters), Plan (period navigation, budgets), Debts (balances, "rata N of M", payoff order, what-if slider), Insights.
+  A left sidebar on a PC, a top bar on a narrow window. Same dark theme, colours and fonts (Outfit, Inter) as the phone,
+  Italian or English following the browser language, amounts as `1.234,56 €`. **Refresh** pulls again (only changed
+  files), the sidebar shows when it last synced, **Sign out** forgets everything and revokes the token.
+- **Same numbers as the phone**: the web app uses the same `:shared` domain code (`SafeToSpendCalculator`,
+  `BudgetCalculator`, `PayoffSimulator`, `InsightsCalculator`, ...). `shared/.../snapshot` maps the synced records
+  (uuid references) to the domain models and builds each screen's figures. Four phone settings are not synced (month
+  start day, expected monthly income, extra debt payment, payoff order): enter them once in the web app's Settings
+  (stored in this browser only) to get the same safe-to-spend and payoff figures as the phone.
+- **Code**: module `:web` (Kotlin/Wasm + Compose Multiplatform 1.8.2, `web/src/wasmJsMain`), the WebCrypto
+  implementation of the crypto interface in `shared/src/wasmJsMain`, the pull-only `SyncEngine.pull()` in `:shared`.
+  The texts are copied from the Android `strings.xml` by `web/tools/gen_strings.py`.
+- **Content-Security-Policy** (in `index.html`): this site, `accounts.google.com/gsi` and `www.googleapis.com` only; no
+  analytics or other third parties.
+- **Build and deploy**: `./gradlew :web:wasmJsBrowserDistribution` (output `web/build/dist/wasmJs/productionExecutable`;
+  open it through any static server, for example `npx http-server`). The workflow `.github/workflows/web.yml` builds
+  and deploys it to GitHub Pages on every push to the web branches. **Setup (once)**: Settings -> Pages -> Source =
+  GitHub Actions; if the `github-pages` environment restricts branches, allow the branches listed in `web.yml`. In
+  Google Cloud add an OAuth client of type **Web application** (the client id in the code) and list
+  `https://jalatodeguerra.github.io` as an **Authorized JavaScript origin** (no path, no trailing slash); the
+  `drive.appdata` scope must be on the consent screen.
 
 ## Release build
 
@@ -461,7 +494,8 @@ to the project root (an absolute path also works).
 ```
 ./gradlew assembleDebug
 ./gradlew testDebugUnitTest lintDebug
-./gradlew :shared:jvmTest :shared:compileKotlinWasmJs
+./gradlew :shared:jvmTest :shared:compileKotlinWasmJs :web:compileKotlinWasmJs
+./gradlew :web:wasmJsBrowserDistribution   # the web app, see "Web app"
 ```
 
 The debug APK is written to `app/build/outputs/apk/debug/`. For a release build see "Release build".
@@ -504,6 +538,10 @@ app/src/main/java/com/pik/app/
   ui/nav        routes, floating bottom bar, nav host
   ui/screens    firstrun, add, activity, home, plan (Plan, budget editor), debts, recurring (list, edit, confirm
                 sheet), insights (screen, charts), settings (incl. licences)
+
+shared/src/commonMain/kotlin/com/pik/app/snapshot/  synced records -> domain models and the figures of each screen
+shared/src/wasmJsMain/                              WebCrypto implementation of the sync crypto
+web/            the read-only web app (Kotlin/Wasm + Compose Multiplatform)
 ```
 
 Layers: Compose screens -> ViewModels (one `StateFlow` UI state per screen) -> repositories -> Room.
