@@ -74,8 +74,12 @@ fun DebtsScreen(snapshot: PikSnapshot, settings: PikSettings, today: LocalDate) 
     // The slider is a what-if only: it never changes the saved extra payment.
     var whatIf by remember { mutableStateOf<Long?>(null) }
     val report = remember(snapshot, settings, today, whatIf) { PikReports.debts(snapshot, settings, today, whatIf) }
+    val edit = LocalEdit.current
     ScreenColumn {
-        Text(tr("debts_title"), style = MaterialTheme.typography.headlineLarge, color = PikColors.TextPrimary)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(tr("debts_title"), style = MaterialTheme.typography.headlineLarge, color = PikColors.TextPrimary)
+            if (edit != null) PikPrimaryButton(DebtText.add, { edit.open(EditDialog.DebtForm(null)) })
+        }
         if (!report.hasDebts) {
             PikCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -93,7 +97,7 @@ fun DebtsScreen(snapshot: PikSnapshot, settings: PikSettings, today: LocalDate) 
         PikCard(Modifier.fillMaxWidth()) {
             report.rows.forEachIndexed { index, row ->
                 if (index > 0) Divider()
-                DebtRowItem(row, today)
+                DebtRowItem(row, today, onClick = edit?.let { e -> { e.open(EditDialog.DebtDetail(row.line.debt.uuid)) } })
             }
         }
         if (report.archived.isNotEmpty()) {
@@ -102,7 +106,8 @@ fun DebtsScreen(snapshot: PikSnapshot, settings: PikSettings, today: LocalDate) 
                 report.archived.forEachIndexed { index, line ->
                     if (index > 0) Divider()
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        Modifier.fillMaxWidth().then(if (edit != null) Modifier.clickableHand { edit.open(EditDialog.DebtDetail(line.debt.uuid)) } else Modifier)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -251,11 +256,11 @@ private fun WhatIfCard(report: DebtsReport, settings: PikSettings, current: Long
 }
 
 @Composable
-private fun DebtRowItem(row: DebtRow, today: LocalDate) {
+private fun DebtRowItem(row: DebtRow, today: LocalDate, onClick: (() -> Unit)?) {
     val line = row.line
     val debt = line.debt
     val paidOff = line.progress.paidOff || line.remainingCents == 0L
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickableHand(onClick) else Modifier).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(32.dp).clip(CircleShape).background(PikColors.SurfaceRaised), contentAlignment = Alignment.Center) {
                 Text(row.orderNumber?.toString() ?: "✓", style = MaterialTheme.typography.labelLarge, color = if (row.orderNumber != null) PikColors.TextPrimary else PikColors.Lime)

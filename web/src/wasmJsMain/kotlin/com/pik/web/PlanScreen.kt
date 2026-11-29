@@ -38,8 +38,12 @@ private fun BudgetStatus.color(): Color = when (this) {
 fun PlanScreen(snapshot: PikSnapshot, settings: PikSettings, today: LocalDate) {
     var back by remember { mutableStateOf(0) }
     val report = remember(snapshot, settings, today, back) { PikReports.plan(snapshot, settings, today, back) }
+    val edit = LocalEdit.current
     ScreenColumn {
-        Text(tr("plan_title"), style = MaterialTheme.typography.headlineLarge, color = PikColors.TextPrimary)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(tr("plan_title"), style = MaterialTheme.typography.headlineLarge, color = PikColors.TextPrimary)
+            if (edit != null) PikSecondaryButton(w("Set budgets", "Imposta i budget"), { edit.open(EditDialog.Budgets) })
+        }
         PeriodNav(
             title = report.period.label(),
             subtitle = tr("plan_period_range", DateFormats.shortDate(report.period.start), DateFormats.shortDate(report.period.endInclusive)),

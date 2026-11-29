@@ -23,6 +23,11 @@ class SyncEngine(
     private val now: () -> Long,
     private val maxChangeFiles: Int = DEFAULT_MAX_CHANGE_FILES,
     private val snapshotIntervalMillis: Long = DEFAULT_SNAPSHOT_INTERVAL_MILLIS,
+    /**
+     * A client that keeps no database between runs (the web app) must also read the change files and the snapshot
+     * entries of its own device, which are the only copy of its earlier edits until a phone compacts them.
+     */
+    private val readOwnChanges: Boolean = false,
 ) {
     /** Everything the pull phase learned, which the push and compact phases continue with. */
     private class Pulled(
@@ -131,7 +136,7 @@ class SyncEngine(
                 val snapshot = SyncJson.decodeSnapshot(cipher.open(bytes).decodeToString())
                 incoming += snapshot.records
                 for ((device, seq) in snapshot.seqs) {
-                    if (device != deviceId) applied[device] = maxOf(applied[device] ?: 0L, seq)
+                    if (device != deviceId || readOwnChanges) applied[device] = maxOf(applied[device] ?: 0L, seq)
                 }
                 snapshotVersion = snapshotFile.version
                 pulledFiles++
@@ -139,7 +144,7 @@ class SyncEngine(
         }
 
         val changeFiles = files.mapNotNull { f -> SyncNames.parseChange(f.name)?.let { (d, s) -> Triple(d, s, f) } }
-        val others = changeFiles.filter { it.first != deviceId }
+        val others = changeFiles.filter { it.first != deviceId || readOwnChanges }
             .sortedWith(compareBy({ it.first }, { it.second }))
         val blocked = mutableSetOf<String>() // a device whose next file vanished (compacted): its snapshot comes next time
         for ((device, seq, file) in others) {

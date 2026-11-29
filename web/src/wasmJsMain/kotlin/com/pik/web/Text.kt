@@ -26,8 +26,8 @@ internal fun w(en: String, it: String): String = if (isItalian) it else en
 internal object WebText {
     val signInTitle get() = w("Your money, on the big screen", "I tuoi soldi, sul grande schermo")
     val signInBody get() = w(
-        "This is the read-only web version of Pik. It reads the data your phone syncs to Google Drive and shows it here. Nothing is ever changed in your Drive.",
-        "Questa è la versione web di Pik, in sola lettura. Legge i dati che il telefono sincronizza su Google Drive e li mostra qui. Su Drive non viene mai modificato nulla.",
+        "This is the web version of Pik. It reads the data your phone syncs to Google Drive, lets you add and change it here, and saves your changes back to Drive for the phone to pick up. Only Pik's own hidden sync folder is used.",
+        "Questa è la versione web di Pik. Legge i dati che il telefono sincronizza su Google Drive, ti permette di aggiungerli e modificarli qui e salva le modifiche su Drive perché il telefono le recuperi. Viene usata solo la cartella di sincronizzazione nascosta di Pik.",
     )
     val signInButton get() = w("Sign in with Google", "Accedi con Google")
     val signInFailed get() = w("Could not sign in to Google.", "Impossibile accedere a Google.")
@@ -68,6 +68,11 @@ internal object WebText {
     val refreshing get() = w("Refreshing…", "Aggiornamento…")
     val signOut get() = w("Sign out", "Esci")
     val lastSynced get() = tr("sync_last_synced")
+    val webVersion get() = w("Web version", "Versione web")
+    val signOutUnsaved get() = w(
+        "Some changes are not saved to Drive yet and would be lost. Sign out anyway?",
+        "Alcune modifiche non sono ancora salvate su Drive e andrebbero perse. Uscire comunque?",
+    )
     val readOnly get() = w("Read-only view", "Visualizzazione in sola lettura")
     val settings get() = w("Settings", "Impostazioni")
     val settingsBody get() = w(

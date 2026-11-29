@@ -417,10 +417,20 @@ over plain HTTPS, Keystore, WorkManager). **Google setup (once)**: in Google Clo
 Android for package `com.pik.app` with the SHA-1 of the signing key (the debug key is `app/pik-debug.keystore`; add
 the release key's SHA-1 too), enable the Drive API and add the `drive.appdata` scope to the consent screen.
 
-## Web app (read only)
+## Web app
 
 A browser version of Pik that shows what the phone syncs to Google Drive: **https://jalatodeguerra.github.io/pik/**.
-It is read only: it never writes to or deletes anything in Drive, and it cannot add or edit transactions.
+It also edits: add, edit and delete expenses, income and transfers (amount typed or keypad, date, account, category,
+note), debts with payments and interest entries, budgets, recurring rules (confirm or skip due ones) and the import
+inbox (add or dismiss). Keys: **N** new transaction, **Enter** save, **Esc** cancel.
+
+- **How edits reach the phone**: each save pulls first, writes the records with a new uuid (or the same uuid and a newer
+  `updatedAt`; deletes are tombstones, with the phone's cascades) and uploads one encrypted change file
+  `chg_<webDeviceId>_<seq>.bin` to the Drive appDataFolder. The web device id is a random UUID kept in localStorage; the
+  next seq is 1 + the highest own one found on Drive (or in the snapshot). The web app never writes `snapshot.bin`, never
+  deletes or compacts files and never touches `pik-sync.json`; the phone compacts as usual. A banner shows saving,
+  saved or failed (Retry); unsaved edits stay in memory and the browser warns when the tab is closed.
+  Shared editing logic: `shared/.../sync/RecordEditor.kt`, `ChangePusher.kt` (tests in `RecordEditorTest`, `WebEditingTest`).
 
 - **Sign in**: "Sign in with Google" (Google Identity Services, scope `drive.appdata`, client id in
   `web/.../Session.kt`). The access token stays in memory.
@@ -541,7 +551,7 @@ app/src/main/java/com/pik/app/
 
 shared/src/commonMain/kotlin/com/pik/app/snapshot/  synced records -> domain models and the figures of each screen
 shared/src/wasmJsMain/                              WebCrypto implementation of the sync crypto
-web/            the read-only web app (Kotlin/Wasm + Compose Multiplatform)
+web/            the web app (Kotlin/Wasm + Compose Multiplatform)
 ```
 
 Layers: Compose screens -> ViewModels (one `StateFlow` UI state per screen) -> repositories -> Room.

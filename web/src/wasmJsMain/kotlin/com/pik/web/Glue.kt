@@ -79,3 +79,73 @@ internal external fun jsStorageSet(key: String, value: String)
 
 @JsFun("""() => Date.now()""")
 internal external fun jsNow(): Double
+
+/**
+ * Creates one file in the appDataFolder (multipart upload; the content comes as standard base64). Only creates: the
+ * answer is the new file's JSON resource. Never rejects.
+ */
+@JsFun(
+    """(token, name, b64) => (async () => {
+  try {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const boundary = 'pik' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    const meta = JSON.stringify({ name: name, parents: ['appDataFolder'] });
+    const body = new Blob([
+      '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + meta + '\r\n',
+      '--' + boundary + '\r\nContent-Type: application/octet-stream\r\n\r\n',
+      bytes,
+      '\r\n--' + boundary + '--',
+    ]);
+    const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime,md5Checksum,size', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'multipart/related; boundary=' + boundary },
+      body: body,
+    });
+    if (!r.ok) return 'ERR:' + r.status;
+    return 'OK:' + JSON.stringify(await r.json());
+  } catch (e) { return 'ERR:net'; }
+})()""",
+)
+internal external fun jsDriveCreate(token: String, name: String, base64: String): Promise<JsString>
+
+/** While [on] the browser asks before the tab is closed or reloaded (edits that are not on Drive yet). */
+@JsFun(
+    """(on) => {
+  globalThis.__pikUnsaved = on;
+  if (!globalThis.__pikUnloadHook) {
+    globalThis.__pikUnloadHook = true;
+    globalThis.addEventListener('beforeunload', (e) => {
+      if (globalThis.__pikUnsaved) { e.preventDefault(); e.returnValue = ''; return ''; }
+    });
+  }
+}""",
+)
+internal external fun jsSetUnsavedWarning(on: Boolean)
+
+@JsFun("""(message) => { try { return globalThis.confirm(message); } catch (e) { return true; } }""")
+internal external fun jsConfirm(message: String): Boolean
+
+/**
+ * Keyboard shortcuts for the whole page: "n" (new transaction) while no text field has the focus. The page records
+ * it and Kotlin takes it with [jsTakeShortcut] (a short poll; no callbacks cross the boundary).
+ */
+@JsFun(
+    """() => {
+  if (globalThis.__pikShortcutHook) return;
+  globalThis.__pikShortcutHook = true;
+  globalThis.__pikShortcut = '';
+  globalThis.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    const t = e.target;
+    const tag = t && t.tagName ? t.tagName.toLowerCase() : '';
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || (t && t.isContentEditable)) return;
+    if (e.key === 'n' || e.key === 'N') { globalThis.__pikShortcut = 'new'; e.preventDefault(); }
+  });
+}""",
+)
+internal external fun jsInstallShortcuts()
+
+@JsFun("""() => { const s = globalThis.__pikShortcut || ''; globalThis.__pikShortcut = ''; return s; }""")
+internal external fun jsTakeShortcut(): String

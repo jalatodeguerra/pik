@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +53,11 @@ enum class Screen(val titleKey: String, val glyph: String) {
     PLAN("tab_plan", "P"),
     DEBTS("tab_debts", "D"),
     INSIGHTS("insights_title", "I"),
+    RECURRING("recurring_title", "R"),
+    INBOX("", "↓"),
 }
+
+internal fun Screen.title(): String = if (this == Screen.INBOX) InboxText.title else tr(titleKey)
 
 /** Scrolling page of cards, centred and at most 760 dp wide: roomy on a PC, a single column on a phone. */
 @Composable
@@ -180,9 +185,27 @@ private fun MainShell(session: Session) {
     var showSettings by remember { mutableStateOf(false) }
     // The calendar day, read again whenever the data is refreshed.
     val today: LocalDate = remember(session.lastSyncedMillis) { LocalDate.now() }
+    val edit = remember(session) { EditActions(session) }
     if (showSettings) {
         SettingsDialog(session.settings, onDismiss = { showSettings = false }, onSave = { session.updateSettings(it); showSettings = false })
     }
+    // "N" opens a new transaction (the page records the key when no text field has the focus).
+    LaunchedEffect(Unit) {
+        jsInstallShortcuts()
+        while (true) {
+            if (jsTakeShortcut() == "new" && edit.dialog == null && !showSettings) edit.newTransaction()
+            kotlinx.coroutines.delay(120)
+        }
+    }
+    CompositionLocalProvider(LocalEdit provides edit) {
+        EditHost(session, edit)
+        MainLayout(session, screen, { screen = it }, { showSettings = true }, today)
+    }
+}
+
+@Composable
+private fun MainLayout(session: Session, screen: Screen, onScreen: (Screen) -> Unit, onSettings: () -> Unit, today: LocalDate) {
+    val edit = LocalEdit.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 760.dp
         val content: @Composable () -> Unit = {
@@ -192,25 +215,28 @@ private fun MainShell(session: Session) {
                         Text(it, style = MaterialTheme.typography.bodyMedium, color = PikColors.Coral)
                     }
                 }
+                SaveBanner(session)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (screen) {
-                        Screen.HOME -> HomeScreen(session.snapshot, session.settings, today) { screen = it }
+                        Screen.HOME -> HomeScreen(session.snapshot, session.settings, today) { onScreen(it) }
                         Screen.ACTIVITY -> ActivityScreen(session.snapshot, today)
                         Screen.PLAN -> PlanScreen(session.snapshot, session.settings, today)
                         Screen.DEBTS -> DebtsScreen(session.snapshot, session.settings, today)
                         Screen.INSIGHTS -> InsightsScreen(session.snapshot, session.settings, today)
+                        Screen.RECURRING -> RecurringScreen(session, session.snapshot, today)
+                        Screen.INBOX -> InboxScreen(session, session.snapshot)
                     }
                 }
             }
         }
         if (wide) {
             Row(Modifier.fillMaxSize()) {
-                Sidebar(session, screen, { screen = it }, { showSettings = true })
+                Sidebar(session, screen, onScreen, onSettings)
                 Box(Modifier.weight(1f).fillMaxHeight()) { content() }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                TopBar(session, screen, { screen = it }, { showSettings = true })
+                TopBar(session, screen, onScreen, onSettings)
                 Box(Modifier.weight(1f).fillMaxWidth()) { content() }
             }
         }
@@ -242,7 +268,11 @@ private fun Sidebar(session: Session, current: Screen, onSelect: (Screen) -> Uni
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(tr("app_name"), style = MaterialTheme.typography.headlineLarge, color = PikColors.Lime, modifier = Modifier.padding(start = 12.dp, bottom = 2.dp))
-            Text(WebText.readOnly, style = MaterialTheme.typography.bodySmall, color = PikColors.TextSecondary, modifier = Modifier.padding(start = 12.dp, bottom = 16.dp))
+            Text(WebText.webVersion, style = MaterialTheme.typography.bodySmall, color = PikColors.TextSecondary, modifier = Modifier.padding(start = 12.dp, bottom = 8.dp))
+            LocalEdit.current?.let { e ->
+                PikPrimaryButton(EditText.newShortcut, { e.newTransaction() }, Modifier.fillMaxWidth().padding(bottom = 12.dp))
+            }
+            val pending = session.snapshot.importItems.count { it.status == "PENDING" }
             Screen.entries.forEach { item ->
                 val selected = item == current
                 Row(
@@ -257,7 +287,7 @@ private fun Sidebar(session: Session, current: Screen, onSelect: (Screen) -> Uni
                 ) {
                     IconCircle(item.glyph, if (selected) PikColors.Lime else PikColors.TextSecondary, size = 32)
                     Text(
-                        tr(item.titleKey),
+                        item.title() + if (item == Screen.INBOX && pending > 0) " ($pending)" else "",
                         style = MaterialTheme.typography.titleMedium,
                         color = if (selected) PikColors.TextPrimary else PikColors.TextSecondary,
                     )
@@ -268,6 +298,7 @@ private fun Sidebar(session: Session, current: Screen, onSelect: (Screen) -> Uni
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun TopBar(session: Session, current: Screen, onSelect: (Screen) -> Unit, onSettings: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
@@ -276,10 +307,11 @@ private fun TopBar(session: Session, current: Screen, onSelect: (Screen) -> Unit
             Text(tr("app_name"), style = MaterialTheme.typography.titleLarge, color = PikColors.Lime)
             PikTextButton(if (menu) tr("action_close") else "\u2261", onClick = { menu = !menu })
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Screen.entries.forEach { item ->
-                PikFilterChip(tr(item.titleKey), item == current, { onSelect(item) }, Modifier.weight(1f, fill = false))
+                PikFilterChip(item.title(), item == current, { onSelect(item) })
             }
+            LocalEdit.current?.let { e -> PikFilterChip("+", false, { e.newTransaction() }) }
         }
         if (menu) {
             Box(Modifier.padding(top = 8.dp)) { SyncInfo(session, onSettings) }

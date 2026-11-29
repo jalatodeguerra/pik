@@ -286,8 +286,10 @@ fun TransactionListItem(tx: SnapTransaction, snapshot: PikSnapshot, showDate: Bo
         TransactionType.ADJUSTMENT -> Money.format(tx.amountCents, showPlusSign = true) to
             (if (tx.amountCents < 0) PikColors.Expense else PikColors.Income)
     }
+    val edit = LocalEdit.current
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().then(if (edit != null) Modifier.clickableHand { edit.editTransaction(tx.uuid) } else Modifier)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

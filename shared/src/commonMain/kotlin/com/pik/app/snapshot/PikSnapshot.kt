@@ -64,6 +64,7 @@ data class SnapDebt(
 
 data class SnapDebtEntry(
     val id: Long,
+    val uuid: String,
     val debtId: Long,
     val type: DebtEntryType,
     val amountCents: Long,
@@ -74,8 +75,24 @@ data class SnapDebtEntry(
 
 data class SnapBudget(val categoryId: Long?, val limitCents: Long, val startPeriod: String)
 
+/** An item of the import inbox: [status] is PENDING, ADDED, DISMISSED or DUPLICATE, [suggestion] EXPENSE, INCOME, TRANSFER_OUT or TRANSFER_IN. */
+data class SnapImportItem(
+    val uuid: String,
+    val status: String,
+    val suggestion: String,
+    val direction: String,
+    val amountCents: Long,
+    val merchant: String,
+    val date: LocalDate,
+    val accountId: Long?,
+    val transferAccountId: Long?,
+    val suggestedCategoryId: Long?,
+    val createdAt: Long,
+)
+
 data class SnapRule(
     val id: Long,
+    val uuid: String,
     val name: String,
     val kind: RecurringKind,
     val amountCents: Long,
@@ -106,6 +123,7 @@ class PikSnapshot(
     val budgets: List<SnapBudget>,
     val rules: List<SnapRule>,
     val transactions: List<SnapTransaction>,
+    val importItems: List<SnapImportItem> = emptyList(),
 ) {
     val accountsById: Map<Long, SnapAccount> = accounts.associateBy { it.id }
     val categoriesById: Map<Long, SnapCategory> = categories.associateBy { it.id }
@@ -169,7 +187,7 @@ class PikSnapshot(
                 val f = r.fields
                 val debt = ref(SyncSchema.DEBTS, f.str("debtUuid")) ?: return@read null
                 SnapDebtEntry(
-                    id, debt, enumOf(f.str("type"), DebtEntryType.ADJUSTMENT), f.long("amountCents"),
+                    id, r.uuid, debt, enumOf(f.str("type"), DebtEntryType.ADJUSTMENT), f.long("amountCents"),
                     LocalDate.parse(f.str("date")), f.strOrNull("note").orEmpty(), f.longOrNull("createdAt") ?: 0L,
                 )
             }
@@ -196,7 +214,7 @@ class PikSnapshot(
                 )
                 val amount = f.long("amountCents")
                 SnapRule(
-                    id, f.str("name"), kind, amount, account,
+                    id, r.uuid, f.str("name"), kind, amount, account,
                     RecurringRuleFacts(
                         id, kind, amount, schedule, f.intOrNull("occurrencesDone") ?: 0,
                         f.boolOr("active", true), f.boolOr("remindDayBefore"),
@@ -217,7 +235,17 @@ class PikSnapshot(
                 )
             }
 
-            return PikSnapshot(accounts, categories, debts, entries, budgets, rules, transactions)
+            val importItems = read(SyncSchema.IMPORT_ITEMS) { r, _ ->
+                val f = r.fields
+                SnapImportItem(
+                    r.uuid, f.str("status"), f.str("suggestion"), f.str("direction"), f.long("amountCents"),
+                    f.strOrNull("merchant").orEmpty(), LocalDate.parse(f.str("date")),
+                    ref(SyncSchema.ACCOUNTS, f.strOrNull("accountUuid")), ref(SyncSchema.ACCOUNTS, f.strOrNull("transferAccountUuid")),
+                    ref(SyncSchema.CATEGORIES, f.strOrNull("suggestedCategoryUuid")), f.longOrNull("createdAt") ?: 0L,
+                )
+            }.sortedWith(compareBy({ it.date }, { it.createdAt })).reversed()
+
+            return PikSnapshot(accounts, categories, debts, entries, budgets, rules, transactions, importItems)
         }
 
         private inline fun <reified E : Enum<E>> enumOf(name: String, fallback: E): E =
