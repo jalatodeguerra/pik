@@ -293,6 +293,12 @@
     <string name="debt_total_installments_hint">For example 60 for a 5-year loan</string>
     <string name="debt_installments_paid_before">Instalments already paid</string>
     <string name="debt_installments_paid_before_hint">Paid before you added this loan to Pik. Payments you log here count as an instalment when they are at least 90% of the monthly instalment.</string>
+    <string name="debt_first_rata_month">First rata month (optional)</string>
+    <string name="debt_first_rata_month_value">First rata: %1$s</string>
+    <string name="debt_first_rata_month_hint">The month of your first instalment. Pik counts the instalments already due and fills \"Instalments already paid\" for you.</string>
+    <string name="debt_first_rata_month_clear">Clear</string>
+    <string name="debt_calculated_hint">Calculated from the loan details — you can change it, e.g. to the residual debt on your bank statement</string>
+    <string name="debt_recalculate">Recalculate</string>
     <string name="debt_due_day">Due day</string>
     <string name="debt_due_day_field">Due day: %1$d</string>
     <string name="debt_due_day_hint">Day of the month when the payment is due (1 to 28).</string>

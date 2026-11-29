@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,7 +36,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pik.app.R
 import com.pik.app.data.db.DebtEntity
 import com.pik.app.data.repo.DebtInput
+import com.pik.app.domain.Amortization
 import com.pik.app.domain.Apr
+import com.pik.app.domain.DateFormats
+import com.pik.app.domain.YearMonth
 import com.pik.app.domain.DebtType
 import com.pik.app.domain.Money
 import com.pik.app.ui.components.PikBackTopBar
@@ -130,6 +135,14 @@ private fun DebtEditForm(
     // New debts start with the switch on; an existing debt shows whether it has a rule.
     var trackPayment by remember { mutableStateOf(if (existing == null) true else hasRule) }
     var confirmDelete by remember { mutableStateOf(false) }
+    // Not stored: only fills "instalments already paid". Hidden when Pik already logged payments for this debt,
+    // because the count would then include payments that are not "before Pik".
+    var firstRataMonth by remember { mutableStateOf<YearMonth?>(null) }
+    var pickingMonth by remember { mutableStateOf(false) }
+    // Calculated values follow the loan details until the user types over them (or taps Recalculate).
+    // An existing debt keeps its saved numbers: its balance is where Pik started counting.
+    var balanceAuto by remember { mutableStateOf(existing == null) }
+    var minAuto by remember { mutableStateOf(existing == null) }
 
     val balance = Money.parse(balanceText)?.takeIf { it >= 0 }
     val originalBlank = originalText.isBlank()
@@ -145,9 +158,30 @@ private fun DebtEditForm(
     val paidBlank = paidBeforeText.isBlank()
     val paidBefore = if (paidBlank) null else paidBeforeText.toIntOrNull()?.takeIf { it in 0..MAX_INSTALMENTS }
     val paidOk = !hasInstalments || total == null || paidBlank || (paidBefore != null && paidBefore <= total)
+    val showFirstRata = hasInstalments && (existing == null || paymentCount == 0)
+    val suggestedBalance = Amortization.suggestedBalance(
+        originalCents = original,
+        tanBasisPoints = tan,
+        total = if (hasInstalments) total else null,
+        paidBefore = if (paidBlank) 0 else paidBefore,
+    )
+    val suggestedMin = Amortization.suggestedPayment(original, tan, if (hasInstalments) total else null)
     val taegLowerThanTan = tan != null && taeg != null && taeg < tan
     val valid = name.isNotBlank() && balance != null && (originalBlank || original != null) &&
         tan != null && (taegBlank || taeg != null) && min != null && totalOk && paidOk
+
+    LaunchedEffect(firstRataMonth, total, dueDay) {
+        val first = firstRataMonth
+        if (first != null && total != null) {
+            paidBeforeText = Amortization.installmentsPaidSince(first, LocalDate.now(), dueDay, total).toString()
+        }
+    }
+    LaunchedEffect(suggestedBalance, balanceAuto) {
+        if (balanceAuto && suggestedBalance != null) balanceText = Money.formatPlain(suggestedBalance)
+    }
+    LaunchedEffect(suggestedMin, minAuto) {
+        if (minAuto && suggestedMin != null && suggestedMin > 0L) minText = Money.formatPlain(suggestedMin)
+    }
 
     Column(modifier = modifier) {
         Column(
@@ -174,11 +208,23 @@ private fun DebtEditForm(
                     )
                     PikMoneyField(
                         value = balanceText,
-                        onValueChange = { balanceText = it },
+                        onValueChange = {
+                            balanceText = it
+                            balanceAuto = false
+                        },
                         label = stringResource(if (existing == null) R.string.debt_balance_now else R.string.debt_balance_when_added),
                         isError = balanceText.isNotBlank() && balance == null,
-                        supportingText = if (existing != null) stringResource(R.string.debt_balance_edit_hint) else null,
+                        supportingText = when {
+                            balanceAuto && suggestedBalance != null -> stringResource(R.string.debt_calculated_hint)
+                            existing != null -> stringResource(R.string.debt_balance_edit_hint)
+                            else -> null
+                        },
                     )
+                    if (!balanceAuto && suggestedBalance != null) {
+                        TextButton(onClick = { balanceAuto = true; balanceText = Money.formatPlain(suggestedBalance) }) {
+                            Text(stringResource(R.string.debt_recalculate))
+                        }
+                    }
                     PikMoneyField(
                         value = originalText,
                         onValueChange = { originalText = it },
@@ -241,10 +287,23 @@ private fun DebtEditForm(
                     )
                     PikMoneyField(
                         value = minText,
-                        onValueChange = { minText = it },
+                        onValueChange = {
+                            minText = it
+                            minAuto = false
+                        },
                         label = stringResource(if (hasInstalments) R.string.debt_instalment else R.string.debt_min_payment),
                         isError = minText.isNotBlank() && min == null,
+                        supportingText = if (minAuto && suggestedMin != null && suggestedMin > 0L) {
+                            stringResource(R.string.debt_calculated_hint)
+                        } else {
+                            null
+                        },
                     )
+                    if (!minAuto && suggestedMin != null && suggestedMin > 0L) {
+                        TextButton(onClick = { minAuto = true; minText = Money.formatPlain(suggestedMin) }) {
+                            Text(stringResource(R.string.debt_recalculate))
+                        }
+                    }
                     if (hasInstalments) {
                         OutlinedTextField(
                             value = totalText,
@@ -258,6 +317,15 @@ private fun DebtEditForm(
                             colors = pikTextFieldColors(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         )
+                        if (total != null && showFirstRata) {
+                            PikSecondaryButton(
+                                text = firstRataMonth?.let {
+                                    stringResource(R.string.debt_first_rata_month_value, DateFormats.monthYear(it))
+                                } ?: stringResource(R.string.debt_first_rata_month),
+                                onClick = { pickingMonth = true },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                         if (total != null) {
                             OutlinedTextField(
                                 value = paidBeforeText,
@@ -358,6 +426,16 @@ private fun DebtEditForm(
         )
     }
 
+    if (pickingMonth) {
+        FirstRataMonthDialog(
+            current = firstRataMonth,
+            onDismiss = { pickingMonth = false },
+            onSave = {
+                firstRataMonth = it
+                pickingMonth = false
+            },
+        )
+    }
     if (pickingDay) {
         DueDayDialog(
             current = dueDay,
@@ -380,6 +458,51 @@ private fun DebtEditForm(
             onDismiss = { confirmDelete = false },
             destructive = true,
         )
+    }
+}
+
+/** Month and year of the first rata; "Clear" forgets it. The year can go back up to 40 years. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FirstRataMonthDialog(current: YearMonth?, onDismiss: () -> Unit, onSave: (YearMonth?) -> Unit) {
+    val thisYear = LocalDate.now().year
+    var month by remember { mutableStateOf(current?.monthValue ?: LocalDate.now().monthNumber) }
+    var year by remember { mutableStateOf(current?.year ?: thisYear) }
+    PikDialog(
+        title = stringResource(R.string.debt_first_rata_month),
+        onDismiss = onDismiss,
+        confirmLabel = stringResource(R.string.action_save),
+        onConfirm = { onSave(YearMonth(year, month)) },
+    ) {
+        Text(
+            text = stringResource(R.string.debt_first_rata_month_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = PikColors.TextSecondary,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            TextButton(onClick = { if (year > thisYear - 40) year-- }) { Text("-") }
+            Text(text = year.toString(), style = MaterialTheme.typography.titleMedium, color = PikColors.TextPrimary)
+            TextButton(onClick = { if (year < thisYear + 1) year++ }) { Text("+") }
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (m in 1..12) {
+                PikFilterChip(
+                    label = DateFormats.monthShort(YearMonth(2000, m)),
+                    selected = m == month,
+                    onClick = { month = m },
+                )
+            }
+        }
+        if (current != null) {
+            TextButton(onClick = { onSave(null) }) { Text(stringResource(R.string.debt_first_rata_month_clear)) }
+        }
     }
 }
 

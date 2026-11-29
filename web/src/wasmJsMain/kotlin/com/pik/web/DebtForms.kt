@@ -14,6 +14,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,7 +24,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.pik.app.domain.Amortization
 import com.pik.app.domain.Apr
+import com.pik.app.domain.YearMonth
 import com.pik.app.domain.DateFormats
 import com.pik.app.domain.DebtEntryType
 import com.pik.app.domain.DebtType
@@ -72,6 +75,17 @@ internal object DebtText {
     val remaining get() = w("Still owed", "Ancora da pagare")
     val payment get() = w("Payment", "Pagamento")
     val invalid get() = w("Check the numbers in red.", "Controlla i numeri in rosso.")
+    val firstRata get() = w("First rata month (optional)", "Primo mese di rata (facoltativo)")
+    val firstRataYear get() = w("Year of the first rata", "Anno della prima rata")
+    val firstRataHint get() = w(
+        "Fills \"Instalments paid before Pik\" with the instalments already due.",
+        "Compila \"Rate pagate prima di Pik\" con le rate già scadute.",
+    )
+    val calculated get() = w(
+        "Calculated from the loan details — you can change it, e.g. to the residual debt on your bank statement",
+        "Calcolato dai dati del prestito — puoi modificarlo, ad es. con il debito residuo dell'estratto conto",
+    )
+    val recalculate get() = w("Recalculate", "Ricalcola")
     val deleteDebt get() = w("Delete debt", "Elimina debito")
 }
 
@@ -100,6 +114,13 @@ fun DebtForm(session: Session, snapshot: PikSnapshot, edit: EditActions, uuid: S
     var track by remember { mutableStateOf(if (existing == null) true else hasRule) }
     var problem by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    // Not stored: only fills "paid before Pik". Hidden when payments are already logged for this debt.
+    var firstMonth by remember { mutableStateOf<Int?>(null) }
+    var firstYear by remember { mutableStateOf(LocalDate.now().year.toString()) }
+    // Calculated values follow the loan details until typed over (or Recalculate). An existing debt keeps its numbers.
+    var balanceAuto by remember { mutableStateOf(existing == null) }
+    var minAuto by remember { mutableStateOf(existing == null) }
+    val hasLoggedPayments = existing != null && snapshot.transactions.any { it.debtId == existing.id }
 
     val balanceC = Money.parse(balance)?.takeIf { it >= 0 }
     val originalC = if (original.isBlank()) null else Money.parse(original)?.takeIf { it >= 0 }
@@ -114,6 +135,25 @@ fun DebtForm(session: Session, snapshot: PikSnapshot, edit: EditActions, uuid: S
     val paidOk = !hasInstalments || totalN == null || paidBefore.isBlank() || (paidN != null && paidN <= totalN)
     val valid = !saving && name.isNotBlank() && balanceC != null && (original.isBlank() || originalC != null) && tanBp != null &&
         (taeg.isBlank() || taegBp != null) && minC != null && day != null && totalOk && paidOk
+
+    val suggestedBalance = Amortization.suggestedBalance(
+        originalCents = originalC, tanBasisPoints = tanBp, total = if (hasInstalments) totalN else null,
+        paidBefore = if (paidBefore.isBlank()) 0 else paidN,
+    )
+    val suggestedMin = Amortization.suggestedPayment(originalC, tanBp, if (hasInstalments) totalN else null)
+    val firstYearN = firstYear.toIntOrNull()?.takeIf { it in 1950..2100 }
+    LaunchedEffect(firstMonth, firstYearN, totalN, day) {
+        val m = firstMonth
+        if (m != null && firstYearN != null && totalN != null) {
+            paidBefore = Amortization.installmentsPaidSince(YearMonth(firstYearN, m), LocalDate.now(), day ?: 1, totalN).toString()
+        }
+    }
+    LaunchedEffect(suggestedBalance, balanceAuto) {
+        if (balanceAuto && suggestedBalance != null) balance = Money.formatPlain(suggestedBalance)
+    }
+    LaunchedEffect(suggestedMin, minAuto) {
+        if (minAuto && suggestedMin != null && suggestedMin > 0L) minPayment = Money.formatPlain(suggestedMin)
+    }
 
     fun save() {
         val input = DebtEdit(
@@ -154,7 +194,12 @@ fun DebtForm(session: Session, snapshot: PikSnapshot, edit: EditActions, uuid: S
             name, { name = it.take(RecordEditor.MAX_DEBT_NAME) }, Modifier.fillMaxWidth().focusRequester(focus),
             label = { Text(DebtText.name) }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = pikTextFieldColors(),
         )
-        MoneyField(balance, { balance = it }, DebtText.balance, allowZero = true)
+        MoneyField(balance, { balance = it; balanceAuto = false }, DebtText.balance, allowZero = true)
+        if (balanceAuto && suggestedBalance != null) {
+            Text(DebtText.calculated, style = MaterialTheme.typography.bodySmall, color = PikColors.TextSecondary)
+        } else if (suggestedBalance != null) {
+            PikTextButton(DebtText.recalculate, { balanceAuto = true; balance = Money.formatPlain(suggestedBalance) })
+        }
         MoneyField(original, { original = it }, DebtText.original, allowZero = true)
         FieldLabel(w("Type", "Tipo"))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -162,10 +207,30 @@ fun DebtForm(session: Session, snapshot: PikSnapshot, edit: EditActions, uuid: S
         }
         PercentField(tan, { tan = it }, DebtText.tan, tan.isNotBlank() && tanBp == null)
         PercentField(taeg, { taeg = it }, DebtText.taeg, taeg.isNotBlank() && taegBp == null)
-        MoneyField(minPayment, { minPayment = it }, DebtText.minPayment, allowZero = true)
+        MoneyField(minPayment, { minPayment = it; minAuto = false }, DebtText.minPayment, allowZero = true)
+        if (minAuto && suggestedMin != null && suggestedMin > 0L) {
+            Text(DebtText.calculated, style = MaterialTheme.typography.bodySmall, color = PikColors.TextSecondary)
+        } else if (suggestedMin != null && suggestedMin > 0L) {
+            PikTextButton(DebtText.recalculate, { minAuto = true; minPayment = Money.formatPlain(suggestedMin) })
+        }
         IntField(dueDay, { dueDay = it }, DebtText.dueDay, day == null)
         if (hasInstalments) {
             IntField(total, { total = it }, DebtText.total, !totalOk)
+            if (totalN != null && !hasLoggedPayments) {
+                FieldLabel(DebtText.firstRata)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (m in 1..12) {
+                        PikFilterChip(
+                            DateFormats.monthShort(YearMonth(2000, m)), firstMonth == m,
+                            { firstMonth = if (firstMonth == m) null else m },
+                        )
+                    }
+                }
+                if (firstMonth != null) {
+                    IntField(firstYear, { firstYear = it }, DebtText.firstRataYear, firstYearN == null)
+                    Text(DebtText.firstRataHint, style = MaterialTheme.typography.bodySmall, color = PikColors.TextSecondary)
+                }
+            }
             if (totalN != null) IntField(paidBefore, { paidBefore = it }, DebtText.paidBefore, !paidOk)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

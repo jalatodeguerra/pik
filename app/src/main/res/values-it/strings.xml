@@ -293,6 +293,12 @@
     <string name="debt_total_installments_hint">Per esempio 60 per un prestito di 5 anni</string>
     <string name="debt_installments_paid_before">Rate già pagate</string>
     <string name="debt_installments_paid_before_hint">Pagate prima di aggiungere questo prestito a Pik. I pagamenti che registri qui contano come una rata se sono almeno il 90% della rata mensile.</string>
+    <string name="debt_first_rata_month">Primo mese di rata (facoltativo)</string>
+    <string name="debt_first_rata_month_value">Prima rata: %1$s</string>
+    <string name="debt_first_rata_month_hint">Il mese della prima rata. Pik conta le rate già scadute e compila \"Rate già pagate\" per te.</string>
+    <string name="debt_first_rata_month_clear">Cancella</string>
+    <string name="debt_calculated_hint">Calcolato dai dati del prestito — puoi modificarlo, ad es. con il debito residuo dell\'estratto conto</string>
+    <string name="debt_recalculate">Ricalcola</string>
     <string name="debt_due_day">Giorno di scadenza</string>
     <string name="debt_due_day_field">Scadenza il giorno: %1$d</string>
     <string name="debt_due_day_hint">Giorno del mese in cui scade il pagamento (da 1 a 28).</string>
