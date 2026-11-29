@@ -35,7 +35,6 @@ jobs:
             echo "generated: $f"
             cp "$f" "app/schemas/com.pik.app.data.db.PikDatabase/$(basename "$f")"
           done
-          grep -rho 'identityHash = "[0-9a-f]*"\|"[0-9a-f]\{32\}"' app/build/generated/ksp/debug/kotlin/com/pik/app/data/db/PikDatabase_Impl.kt 2>/dev/null | head -3 || true
           git add -N app/schemas
           if ! git diff --quiet -- app/schemas; then
             git diff -- app/schemas

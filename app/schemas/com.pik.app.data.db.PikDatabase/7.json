@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 7,
-    "identityHash": "a763c890a826fc4c20d79af46d6e1929",
+    "identityHash": "3298740bcfb2659c14f21ca52a3a393e",
     "entities": [
       {
         "tableName": "accounts",
@@ -1206,7 +1206,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'a763c890a826fc4c20d79af46d6e1929')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '3298740bcfb2659c14f21ca52a3a393e')"
     ]
   }
 }
