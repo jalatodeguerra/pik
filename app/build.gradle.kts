@@ -17,8 +17,8 @@ android {
         applicationId = "com.pik.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.8.2"
+        versionCode = 11
+        versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -133,6 +133,10 @@ dependencies {
     implementation(libs.androidx.fragment.ktx)
 
     implementation(libs.androidx.datastore.preferences)
+
+    // Google Identity Services: authorization for the drive.appdata scope (sync). The Drive calls themselves are
+    // plain HTTPS in sync/DriveStorage, so no Google API client library is needed.
+    implementation(libs.play.services.auth)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.datetime)
 

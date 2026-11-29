@@ -17,6 +17,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.pik.app.lock.AppLock
 import com.pik.app.lock.LockHost
+import com.pik.app.sync.SyncManager
 import com.pik.app.ui.nav.PikRoot
 import com.pik.app.ui.theme.PikTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -28,6 +29,7 @@ import javax.inject.Inject
 class MainActivity : FragmentActivity() {
 
     @Inject lateinit var appLock: AppLock
+    @Inject lateinit var syncManager: SyncManager
 
     /** Incremented each time the "Add expense" app shortcut is used. */
     private var quickAddToken by mutableIntStateOf(0)
@@ -67,6 +69,7 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         appLock.onForegrounded(SystemClock.elapsedRealtime())
+        syncManager.onForeground()
     }
 
     override fun onStop() {

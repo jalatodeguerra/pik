@@ -22,9 +22,12 @@ kotlin {
         commonMain.dependencies {
             // api: the public types of the domain use kotlinx.datetime.LocalDate.
             api(libs.kotlinx.datetime)
+            // JSON tree API (no compiler plugin needed) for the sync files; records carry JsonObject fields.
+            api(libs.kotlinx.serialization.json)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
         }
     }
 }

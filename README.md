@@ -1,7 +1,8 @@
 # Pik
 
 Pik is an offline Android app for tracking your spending and paying off debt.
-Everything stays on your phone. There is no account, no server and no internet permission.
+Everything stays on your phone unless you turn on **Sync with Google Drive** (version 0.9.0, see "Sync"), the only thing that
+uses the internet. There is no Pik account and no Pik server.
 
 Milestone 2 completed "track spending": first-run setup, accounts (cash and bank), adding /
 editing expenses, income and transfers, an activity list by month with search and filters, a home
@@ -390,6 +391,32 @@ picker (`pik-transactions-YYYY-MM-DD.csv`). It is **not a backup**: only the JSO
 - Fields with a semicolon, quote or line break are quoted (quotes doubled). Text starting with `=`, `+`, `-` or
   `@` gets a leading apostrophe so a spreadsheet never runs it as a formula.
 
+## Sync with Google Drive
+
+Settings -> **Sync with Google Drive** keeps the data of several devices in step (milestone 3 of the web app plan; the
+web app itself comes later). It is off until you turn it on.
+
+- **Where**: the hidden `appDataFolder` of your own Google Drive (scope `drive.appdata`): only Pik can see those files,
+  they do not show in the Drive app and do not use any server of ours.
+- **Encrypted**: everything except one small header is encrypted on the phone with a key from your passphrase
+  (PBKDF2-HMAC-SHA256, 600000 rounds, AES-256-GCM). Google cannot read it. **A forgotten passphrase cannot be
+  recovered.** The passphrase is never stored; the derived key is kept on the phone wrapped by an Android Keystore key.
+- **Turning on**: "Turn on" asks Google for access (Google Identity Services, no client id in the code: the Android
+  OAuth client is matched by package `com.pik.app` and the signing SHA-1), then asks for a new passphrase (twice) or,
+  when Drive already holds Pik data, the existing one. **Turn off** stops syncing here and deletes the key (Drive data
+  stays). **Delete synced data from Drive** removes every sync file after a confirmation.
+- **When it syncs**: when the app opens, about 10 seconds after a change, every 6 hours (with a network), and with
+  "Sync now". If Google needs the user again the status says "Google needs you to sign in again".
+- **How conflicts are resolved**: per record, the newest change wins (`updatedAt`; a tie goes to the larger device id).
+  Deleted records are kept as tombstones. A record that points to a deleted record brings it back.
+- **Not synced**: app settings (month start day, reminder hour, lock...), the backup file and the import app list.
+
+The file format, the merge rule and the sync steps are specified in [docs/sync-format.md](docs/sync-format.md); the
+code is in `shared/.../sync` (format, merge, engine, crypto, unit tested on the JVM) and `app/.../sync` (Room, Drive
+over plain HTTPS, Keystore, WorkManager). **Google setup (once)**: in Google Cloud create an OAuth client of type
+Android for package `com.pik.app` with the SHA-1 of the signing key (the debug key is `app/pik-debug.keystore`; add
+the release key's SHA-1 too), enable the Drive API and add the `drive.appdata` scope to the consent screen.
+
 ## Release build
 
 Release builds use R8 (`isMinifyEnabled` and `isShrinkResources` are on; `app/proguard-rules.pro` only keeps line
@@ -457,7 +484,7 @@ shared/src/commonMain/kotlin/com/pik/app/domain/
                 DateFormats (Italian / English names written out), Installments, Period, BudgetCalculator,
                 SafeToSpendCalculator, DebtCalculator / DebtPaymentsDue, PayoffSimulator, Apr,
                 RecurrenceCalculator / RecurringPlanner, ReminderTime, InsightsCalculator, DonutMath, CsvExport,
-                LockPolicy. Dates are kotlinx-datetime (`LocalDate`) and `YearMonth` from `DateTime.kt`.
+                LockPolicy. Sync (format, merge, engine, JVM crypto) is in the package com.pik.app.sync. Dates are kotlinx-datetime (`LocalDate`) and `YearMonth` from `DateTime.kt`.
                 Tests: shared/src/commonTest (and jvmTest). The Android app uses the jvm artifact.
 
 app/src/main/java/com/pik/app/
@@ -469,6 +496,8 @@ app/src/main/java/com/pik/app/
   lock          AppLock (state, 60 second rule), BiometricAuth (BiometricPrompt wrapper), LockScreen overlay
   backup        backup file model and JSON (de)serialization with validation (org.json only)
   reminders     ReminderWorker (daily notification), ReminderScheduler (WorkManager), ReminderPermissions
+  sync          Sync with Google Drive: SyncManager, RoomRecordStore, DriveStorage, DriveAuthorizer, SyncKeyWrapper,
+                SyncWorker / SyncScheduler (the platform neutral engine and format are in :shared, package sync)
   di            Hilt modules
   ui/theme      colors, fonts, category colors and icons
   ui/components shared composables

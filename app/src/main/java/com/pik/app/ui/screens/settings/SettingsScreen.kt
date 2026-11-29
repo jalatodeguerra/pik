@@ -313,6 +313,8 @@ fun SettingsScreen(
 
                 ImportSettingsSection(snackbarHostState = snackbarHostState, onOpenInbox = onOpenInbox)
 
+                SyncSettingsSection(snackbarHostState = snackbarHostState)
+
                 SectionTitle(stringResource(R.string.settings_language))
                 PikCard(modifier = Modifier.fillMaxWidth()) {
                     ValueRow(

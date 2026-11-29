@@ -7,6 +7,7 @@ import com.pik.app.data.prefs.PikPreferences
 import com.pik.app.data.repo.LegacyDeviceIdClaimer
 import com.pik.app.reminders.ReminderScheduler
 import com.pik.app.reminders.ReminderWorker
+import com.pik.app.sync.SyncManager
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,7 @@ class PikApp : Application(), Configuration.Provider {
     @Inject lateinit var reminderScheduler: ReminderScheduler
     @Inject lateinit var preferences: PikPreferences
     @Inject lateinit var legacyDeviceIdClaimer: LegacyDeviceIdClaimer
+    @Inject lateinit var syncManager: SyncManager
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
@@ -35,6 +37,8 @@ class PikApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         ReminderWorker.ensureChannel(this)
+        // Sync with Google Drive: follows its on/off switch, schedules the background work, watches local writes.
+        syncManager.start()
         // Rows from before version 7 carry a placeholder device id: give them this device's id.
         appScope.launch {
             try {

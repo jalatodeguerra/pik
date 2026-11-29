@@ -22,6 +22,7 @@ abstract class PikDatabase : RoomDatabase() {
     abstract fun recurringDao(): RecurringDao
     abstract fun importDao(): ImportDao
     abstract fun merchantRuleDao(): MerchantRuleDao
+    abstract fun syncDao(): SyncDao
 
     companion object {
         const val NAME = "pik.db"

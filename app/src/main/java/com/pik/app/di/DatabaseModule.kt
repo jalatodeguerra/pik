@@ -16,6 +16,7 @@ import com.pik.app.data.db.MIGRATION_5_6
 import com.pik.app.data.db.MIGRATION_6_7
 import com.pik.app.data.db.PikDatabase
 import com.pik.app.data.db.RecurringDao
+import com.pik.app.data.db.SyncDao
 import com.pik.app.data.db.TransactionDao
 import dagger.Module
 import dagger.Provides
@@ -59,4 +60,7 @@ object DatabaseModule {
 
     @Provides
     fun provideMerchantRuleDao(db: PikDatabase): MerchantRuleDao = db.merchantRuleDao()
+
+    @Provides
+    fun provideSyncDao(db: PikDatabase): SyncDao = db.syncDao()
 }
