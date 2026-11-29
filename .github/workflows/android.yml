@@ -29,6 +29,13 @@ jobs:
       # and print the generated file so it can be committed.
       - name: Check Room schemas are committed
         run: |
+          # With build caching, the Room plugin's copy task can be NO-SOURCE, so also copy
+          # whatever KSP generated under app/build into app/schemas before comparing.
+          find app/build -path '*room*' -name '*.json' -path '*com.pik.app.data.db.PikDatabase*' -print | while read -r f; do
+            echo "generated: $f"
+            cp "$f" "app/schemas/com.pik.app.data.db.PikDatabase/$(basename "$f")"
+          done
+          grep -rho 'identityHash = "[0-9a-f]*"\|"[0-9a-f]\{32\}"' app/build/generated/ksp/debug/kotlin/com/pik/app/data/db/PikDatabase_Impl.kt 2>/dev/null | head -3 || true
           git add -N app/schemas
           if ! git diff --quiet -- app/schemas; then
             git diff -- app/schemas
