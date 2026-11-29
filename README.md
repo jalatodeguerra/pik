@@ -516,6 +516,26 @@ default and the three foreign key actions). Every future schema change needs a m
 and a test like this. After changing an entity, build once so Room writes the new `app/schemas/.../N.json`
 and commit it: the migration tests read it.
 
+### Schema version 7: sync metadata and soft deletes
+
+Preparation for syncing between devices (no sync code yet, nothing changes for the user). Every table that
+holds user data (`accounts`, `categories`, `transactions`, `budgets`, `debts`, `debt_entries`, `recurring_rules`,
+`import_items`, `merchant_rules`) has four more columns: `uuid` (random id, unique, the same on every device;
+the local `Long` keys and foreign keys are unchanged), `updatedAt` (epoch millis of the last change; transactions
+and merchant rules already had it), `deviceId` (the device of the last change) and `deleted` (0/1).
+`MIGRATION_6_7` adds the columns, gives every existing row a random uuid made in SQL and `updatedAt` = the
+migration time, and sets `deviceId` to the placeholder `local`; `LegacyDeviceIdClaimer` replaces the placeholder
+with the real id on the first launch. The device id is a random UUID created once in its own DataStore file
+(`pik_device`, see `PikPreferences.deviceId`), which is excluded from Android backups.
+
+Repositories stamp `updatedAt` / `deviceId` (`SyncStamp`) on every write. A deletion in the app is a **soft delete**
+(`deleted = 1`, the row stays as a tombstone) and every DAO read that feeds the app filters `deleted = 0`; what the
+foreign keys cascaded before (a debt's entries and rule, a category's budgets and merchant rules, the category of a
+recurring rule, the account of an inbox item) is now done by the repositories. Only replacing the whole database from
+a backup file, and nothing else, still uses real deletes. The `getAllWithDeleted()` queries (backup and later sync) are
+the only reads that return tombstones. Backup `formatVersion` 7 writes the four fields for every record (tombstones
+included); files of version 1 to 6 get a new uuid, `updatedAt` = the time of the import, `deleted` = false.
+
 ## Backup
 
 ### Backup file (Settings -> Backup)

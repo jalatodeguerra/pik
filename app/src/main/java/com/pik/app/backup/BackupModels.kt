@@ -20,6 +20,12 @@ data class BackupAccount(
     val archived: Boolean,
     val sortOrder: Int,
     val createdAt: Long,
+    /** Sync metadata, formatVersion 7. Older files get a new uuid, the import time, the placeholder device id and false. */
+    val uuid: String = "",
+    val updatedAt: Long = 0L,
+    val deviceId: String = "",
+    /** Tombstone: the record was deleted. Included so that a restore is faithful. */
+    val deleted: Boolean = false,
 )
 
 data class BackupCategory(
@@ -30,6 +36,12 @@ data class BackupCategory(
     val iconKey: String,
     val archived: Boolean,
     val sortOrder: Int,
+    /** Sync metadata, formatVersion 7. Older files get a new uuid, the import time, the placeholder device id and false. */
+    val uuid: String = "",
+    val updatedAt: Long = 0L,
+    val deviceId: String = "",
+    /** Tombstone: the record was deleted. Included so that a restore is faithful. */
+    val deleted: Boolean = false,
 )
 
 data class BackupTransaction(
@@ -45,6 +57,11 @@ data class BackupTransaction(
     val recurringId: Long?,
     val createdAt: Long,
     val updatedAt: Long,
+    /** Sync metadata, formatVersion 7. Older files get a new uuid, the import time, the placeholder device id and false. */
+    val uuid: String = "",
+    val deviceId: String = "",
+    /** Tombstone: the record was deleted. Included so that a restore is faithful. */
+    val deleted: Boolean = false,
 )
 
 data class BackupBudget(
@@ -55,6 +72,12 @@ data class BackupBudget(
     /** Calendar month "yyyy-MM" from which this limit applies. */
     val startPeriod: String,
     val createdAt: Long,
+    /** Sync metadata, formatVersion 7. Older files get a new uuid, the import time, the placeholder device id and false. */
+    val uuid: String = "",
+    val updatedAt: Long = 0L,
+    val deviceId: String = "",
+    /** Tombstone: the record was deleted. Included so that a restore is faithful. */
+    val deleted: Boolean = false,
 )
 
 data class BackupDebt(
@@ -77,6 +100,12 @@ data class BackupDebt(
     val totalInstallments: Int? = null,
     /** Instalments paid before the loan was added to Pik. formatVersion 4; null in older files. */
     val installmentsPaidBefore: Int? = null,
+    /** Sync metadata, formatVersion 7. Older files get a new uuid, the import time, the placeholder device id and false. */
+    val uuid: String = "",
+    val updatedAt: Long = 0L,
+    val deviceId: String = "",
+    /** Tombstone: the record was deleted. Included so that a restore is faithful. */
+    val deleted: Boolean = false,
 )
 
 data class BackupDebtEntry(
@@ -88,6 +117,12 @@ data class BackupDebtEntry(
     val date: LocalDate,
     val note: String,
     val createdAt: Long,
+    /** Sync metadata, formatVersion 7. Older files get a new uuid, the import time, the placeholder device id and false. */
+    val uuid: String = "",
+    val updatedAt: Long = 0L,
+    val deviceId: String = "",
+    /** Tombstone: the record was deleted. Included so that a restore is faithful. */
+    val deleted: Boolean = false,
 )
 
 /** A recurring rule (formatVersion 5). Every column of the recurring_rules table. */
@@ -112,6 +147,12 @@ data class BackupRecurringRule(
     val remindDayBefore: Boolean,
     val active: Boolean,
     val createdAt: Long,
+    /** Sync metadata, formatVersion 7. Older files get a new uuid, the import time, the placeholder device id and false. */
+    val uuid: String = "",
+    val updatedAt: Long = 0L,
+    val deviceId: String = "",
+    /** Tombstone: the record was deleted. Included so that a restore is faithful. */
+    val deleted: Boolean = false,
 )
 
 /** A learned "this merchant is this category" rule (formatVersion 6). Every column of the merchant_rules table. */
@@ -119,6 +160,11 @@ data class BackupMerchantRule(
     val merchantKey: String,
     val categoryId: Long,
     val updatedAt: Long,
+    /** Sync metadata, formatVersion 7. Older files get a new uuid, the import time, the placeholder device id and false. */
+    val uuid: String = "",
+    val deviceId: String = "",
+    /** Tombstone: the record was deleted. Included so that a restore is faithful. */
+    val deleted: Boolean = false,
 )
 
 /** A payment app read by the automatic import and its Pik account (formatVersion 6, from DataStore). */

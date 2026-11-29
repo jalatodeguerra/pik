@@ -5,6 +5,7 @@ import com.pik.app.data.db.DebtDao
 import com.pik.app.data.db.DebtEntity
 import com.pik.app.data.db.DebtEntryEntity
 import com.pik.app.data.db.PikDatabase
+import com.pik.app.data.db.RecurringDao
 import com.pik.app.data.db.TransactionDao
 import com.pik.app.data.db.TransactionEntity
 import com.pik.app.domain.DebtBalanceCheck
@@ -67,6 +68,8 @@ class DebtRepository @Inject constructor(
     private val db: PikDatabase,
     private val dao: DebtDao,
     private val transactionDao: TransactionDao,
+    private val recurringDao: RecurringDao,
+    private val stamp: SyncStamp,
 ) {
     /** Every debt (archived last) with its calculated balance. */
     fun observeDebts(): Flow<List<DebtItem>> = combine(
@@ -114,27 +117,35 @@ class DebtRepository @Inject constructor(
 
     suspend fun get(id: Long): DebtEntity? = dao.getById(id)
 
-    suspend fun add(input: DebtInput): Long = dao.insert(
-        DebtEntity(
-            name = input.name.trim(),
-            startingBalanceCents = input.startingBalanceCents,
-            originalAmountCents = input.originalAmountCents,
-            aprBasisPoints = input.tanBasisPoints,
-            minPaymentCents = input.minPaymentCents,
-            dueDay = input.dueDay.coerceIn(1, 28),
-            sortOrder = dao.maxSortOrder() + 1,
-            createdAt = System.currentTimeMillis(),
-            taegBasisPoints = input.taegBasisPoints,
-            type = input.type,
-            totalInstallments = input.totalInstallments,
-            installmentsPaidBefore = input.installmentsPaidBefore,
-        ),
-    )
+    suspend fun add(input: DebtInput): Long {
+        val s = stamp.now()
+        return dao.insert(
+            DebtEntity(
+                name = input.name.trim(),
+                startingBalanceCents = input.startingBalanceCents,
+                originalAmountCents = input.originalAmountCents,
+                aprBasisPoints = input.tanBasisPoints,
+                minPaymentCents = input.minPaymentCents,
+                dueDay = input.dueDay.coerceIn(1, 28),
+                sortOrder = dao.maxSortOrder() + 1,
+                createdAt = s.at,
+                taegBasisPoints = input.taegBasisPoints,
+                type = input.type,
+                totalInstallments = input.totalInstallments,
+                installmentsPaidBefore = input.installmentsPaidBefore,
+                updatedAt = s.at,
+                deviceId = s.deviceId,
+            ),
+        )
+    }
 
     suspend fun update(id: Long, input: DebtInput) {
         val existing = dao.getById(id) ?: return
+        val s = stamp.now()
         dao.update(
             existing.copy(
+                updatedAt = s.at,
+                deviceId = s.deviceId,
                 name = input.name.trim(),
                 startingBalanceCents = input.startingBalanceCents,
                 originalAmountCents = input.originalAmountCents,
@@ -151,14 +162,16 @@ class DebtRepository @Inject constructor(
 
     suspend fun setArchived(id: Long, archived: Boolean) {
         val existing = dao.getById(id) ?: return
-        dao.update(existing.copy(archived = archived))
+        val s = stamp.now()
+        dao.update(existing.copy(archived = archived, updatedAt = s.at, deviceId = s.deviceId))
     }
 
     /** Number of transactions (payments) that point to the debt. */
     suspend fun paymentCount(id: Long): Int = dao.transactionCount(id)
 
     /**
-     * Deletes the debt (its entries go with it) only when no transaction points to it.
+     * Soft deletes the debt only when no transaction points to it; its entries and its recurring payment rule
+     * are soft deleted with it (what the foreign keys' CASCADE did on a real delete).
      * Returns false when it has payments: archive it instead. transactions.debtId has no
      * foreign key, so this check is the only protection.
      */
@@ -166,7 +179,10 @@ class DebtRepository @Inject constructor(
         if (dao.transactionCount(id) > 0) {
             false
         } else {
-            dao.deleteById(id)
+            val s = stamp.now()
+            dao.softDeleteEntriesOfDebt(id, s.at, s.deviceId)
+            recurringDao.softDeleteForDebt(id, s.at, s.deviceId)
+            dao.softDelete(id, s.at, s.deviceId)
             true
         }
     }
@@ -174,19 +190,27 @@ class DebtRepository @Inject constructor(
     // ---- entries ----
 
     /** INTEREST / FEE entries are stored as given (normally positive: they raise the debt). */
-    suspend fun addEntry(debtId: Long, type: DebtEntryType, amountCents: Long, date: LocalDate, note: String): Long =
-        dao.insertEntry(
+    suspend fun addEntry(debtId: Long, type: DebtEntryType, amountCents: Long, date: LocalDate, note: String): Long {
+        val s = stamp.now()
+        return dao.insertEntry(
             DebtEntryEntity(
                 debtId = debtId,
                 type = type,
                 amountCents = amountCents,
                 date = date,
                 note = note.trim(),
-                createdAt = System.currentTimeMillis(),
+                createdAt = s.at,
+                updatedAt = s.at,
+                deviceId = s.deviceId,
             ),
         )
+    }
 
-    suspend fun deleteEntry(id: Long) = dao.deleteEntry(id)
+    /** Soft delete of one entry. */
+    suspend fun deleteEntry(id: Long) {
+        val s = stamp.now()
+        dao.softDeleteEntry(id, s.at, s.deviceId)
+    }
 
     /**
      * "Check balance": compares what the bank says you owe with Pik's calculated balance and, when
@@ -198,6 +222,7 @@ class DebtRepository @Inject constructor(
         val raw = debt.startingBalanceCents + dao.entriesSum(debtId) - dao.paymentsSum(debtId)
         val adjustment = DebtBalanceCheck.adjustmentCents(realCents, raw)
         if (adjustment != 0L) {
+            val s = stamp.now()
             dao.insertEntry(
                 DebtEntryEntity(
                     debtId = debtId,
@@ -205,7 +230,9 @@ class DebtRepository @Inject constructor(
                     amountCents = adjustment,
                     date = LocalDate.now(),
                     note = note,
-                    createdAt = System.currentTimeMillis(),
+                    createdAt = s.at,
+                    updatedAt = s.at,
+                    deviceId = s.deviceId,
                 ),
             )
         }
@@ -219,7 +246,7 @@ class DebtRepository @Inject constructor(
      * It counts as spending and lowers the debt.
      */
     suspend fun logPayment(debtId: Long, accountId: Long, amountCents: Long, date: LocalDate, note: String): Long {
-        val now = System.currentTimeMillis()
+        val s = stamp.now()
         return transactionDao.insert(
             TransactionEntity(
                 type = TransactionType.EXPENSE,
@@ -229,8 +256,9 @@ class DebtRepository @Inject constructor(
                 categoryId = null,
                 note = note.trim(),
                 debtId = debtId,
-                createdAt = now,
-                updatedAt = now,
+                createdAt = s.at,
+                updatedAt = s.at,
+                deviceId = s.deviceId,
             ),
         )
     }

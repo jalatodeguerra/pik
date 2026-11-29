@@ -1,5 +1,6 @@
 package com.pik.app.backup
 
+import com.pik.app.data.db.LEGACY_DEVICE_ID
 import com.pik.app.domain.AccountType
 import com.pik.app.domain.Apr
 import com.pik.app.domain.CategoryKind
@@ -14,6 +15,7 @@ import com.pik.app.domain.importing.ImportSource
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.datetime.LocalDate
+import java.util.UUID
 
 /**
  * Backup file format: one JSON object with the header fields and one array per table holding
@@ -23,11 +25,15 @@ import kotlinx.datetime.LocalDate
  * totalInstallments and installmentsPaidBefore to every debt (aprBasisPoints is the TAN). formatVersion 5
  * added the "recurringRules" array. formatVersion 6 added the "merchantRules" array (learned categories of the
  * automatic import) and the "importApps" array (which payment apps are read, and for which account); pending
- * inbox items are not backed up. Version 1 to 5 files can still be read: the missing fields and arrays get
- * their defaults (no recurring rules, no merchant rules, no import apps).
+ * inbox items are not backed up. formatVersion 7 added the sync metadata to every record of every table:
+ * "uuid" (permanent id on every device), "updatedAt" (epoch millis of the last change; transactions and merchant
+ * rules always had it), "deviceId" and "deleted" (tombstones are written, so a restore is faithful). Version 1 to 6
+ * files can still be read: the missing fields and arrays get their defaults (no recurring rules, no merchant
+ * rules, no import apps) and every record gets a new random uuid, updatedAt = the time of the import (unless the
+ * record already had one), the placeholder device id and deleted = false.
  */
 object BackupJson {
-    const val FORMAT_VERSION = 6
+    const val FORMAT_VERSION = 7
     private const val OLDEST_SUPPORTED_VERSION = 1
     const val MAX_INSTALLMENTS = 1200
     const val MAX_RECURRING_INTERVAL = 120
@@ -38,41 +44,48 @@ object BackupJson {
         root.put("formatVersion", file.formatVersion)
         root.put("appVersion", file.appVersion)
         root.put("exportedAt", file.exportedAt)
-        root.put("accounts", JSONArray().also { arr -> file.accounts.forEach { arr.put(accountToJson(it)) } })
-        root.put("categories", JSONArray().also { arr -> file.categories.forEach { arr.put(categoryToJson(it)) } })
+        root.put("accounts", JSONArray().also { arr -> file.accounts.forEach { arr.put(accountToJson(it, file.formatVersion)) } })
+        root.put("categories", JSONArray().also { arr -> file.categories.forEach { arr.put(categoryToJson(it, file.formatVersion)) } })
         root.put(
             "transactions",
-            JSONArray().also { arr -> file.transactions.forEach { arr.put(transactionToJson(it)) } },
+            JSONArray().also { arr -> file.transactions.forEach { arr.put(transactionToJson(it, file.formatVersion)) } },
         )
         if (file.formatVersion >= 2) {
-            root.put("budgets", JSONArray().also { arr -> file.budgets.forEach { arr.put(budgetToJson(it)) } })
+            root.put("budgets", JSONArray().also { arr -> file.budgets.forEach { arr.put(budgetToJson(it, file.formatVersion)) } })
         }
         if (file.formatVersion >= 3) {
             root.put("debts", JSONArray().also { arr -> file.debts.forEach { arr.put(debtToJson(it, file.formatVersion)) } })
             root.put(
                 "debtEntries",
-                JSONArray().also { arr -> file.debtEntries.forEach { arr.put(debtEntryToJson(it)) } },
+                JSONArray().also { arr -> file.debtEntries.forEach { arr.put(debtEntryToJson(it, file.formatVersion)) } },
             )
             file.settings?.let { root.put("settings", settingsToJson(it)) }
         }
         if (file.formatVersion >= 5) {
             root.put(
                 "recurringRules",
-                JSONArray().also { arr -> file.recurringRules.forEach { arr.put(recurringRuleToJson(it)) } },
+                JSONArray().also { arr -> file.recurringRules.forEach { arr.put(recurringRuleToJson(it, file.formatVersion)) } },
             )
         }
         if (file.formatVersion >= 6) {
             root.put(
                 "merchantRules",
-                JSONArray().also { arr -> file.merchantRules.forEach { arr.put(merchantRuleToJson(it)) } },
+                JSONArray().also { arr -> file.merchantRules.forEach { arr.put(merchantRuleToJson(it, file.formatVersion)) } },
             )
             root.put("importApps", JSONArray().also { arr -> file.importApps.forEach { arr.put(importAppToJson(it)) } })
         }
         return root.toString(2)
     }
 
-    /** Parses and validates. Throws [BackupFormatException] when the text is not a valid Pik backup. */
-    fun parse(text: String): BackupFile {
+    /**
+     * Parses and validates. Throws [BackupFormatException] when the text is not a valid Pik backup. Records of a
+     * file older than version 7 get [newUuid] as uuid and [nowMillis] as updatedAt (see [withSyncDefaults]).
+     */
+    fun parse(
+        text: String,
+        nowMillis: Long = System.currentTimeMillis(),
+        newUuid: () -> String = { UUID.randomUUID().toString() },
+    ): BackupFile {
         val root = try {
             JSONObject(text.trim().removePrefix("\uFEFF"))
         } catch (e: Exception) {
@@ -136,9 +149,42 @@ object BackupJson {
         } else {
             file
         }
-        validate(clean)
-        return clean
+        val complete = if (version < 7) withSyncDefaults(clean, nowMillis, newUuid) else clean
+        validate(complete)
+        return complete
     }
+
+    /**
+     * The sync metadata for a file written before version 7: a new uuid for every record, updatedAt = [nowMillis]
+     * (transactions and merchant rules keep the updatedAt they have), the placeholder device id that is replaced
+     * by the real one after the restore, and deleted = false.
+     */
+    fun withSyncDefaults(file: BackupFile, nowMillis: Long, newUuid: () -> String): BackupFile = file.copy(
+        accounts = file.accounts.map {
+            it.copy(uuid = newUuid(), updatedAt = nowMillis, deviceId = LEGACY_DEVICE_ID, deleted = false)
+        },
+        categories = file.categories.map {
+            it.copy(uuid = newUuid(), updatedAt = nowMillis, deviceId = LEGACY_DEVICE_ID, deleted = false)
+        },
+        transactions = file.transactions.map {
+            it.copy(uuid = newUuid(), deviceId = LEGACY_DEVICE_ID, deleted = false)
+        },
+        budgets = file.budgets.map {
+            it.copy(uuid = newUuid(), updatedAt = nowMillis, deviceId = LEGACY_DEVICE_ID, deleted = false)
+        },
+        debts = file.debts.map {
+            it.copy(uuid = newUuid(), updatedAt = nowMillis, deviceId = LEGACY_DEVICE_ID, deleted = false)
+        },
+        debtEntries = file.debtEntries.map {
+            it.copy(uuid = newUuid(), updatedAt = nowMillis, deviceId = LEGACY_DEVICE_ID, deleted = false)
+        },
+        recurringRules = file.recurringRules.map {
+            it.copy(uuid = newUuid(), updatedAt = nowMillis, deviceId = LEGACY_DEVICE_ID, deleted = false)
+        },
+        merchantRules = file.merchantRules.map {
+            it.copy(uuid = newUuid(), deviceId = LEGACY_DEVICE_ID, deleted = false)
+        },
+    )
 
     /** Checks ids and references so a restore can never violate a foreign key. */
     fun validate(file: BackupFile) {
@@ -159,6 +205,21 @@ object BackupJson {
         if (file.formatVersion < 6 && (file.merchantRules.isNotEmpty() || file.importApps.isNotEmpty())) invalid()
         if (file.formatVersion < 3 && (file.debts.isNotEmpty() || file.debtEntries.isNotEmpty() || file.settings != null)) {
             invalid()
+        }
+        if (file.formatVersion >= 7) {
+            // Every record needs its own permanent id and a device id (the uuid columns are unique).
+            fun checkSync(uuids: List<String>, devices: List<String>) {
+                if (uuids.any { it.isBlank() } || uuids.toSet().size != uuids.size) invalid()
+                if (devices.any { it.isBlank() }) invalid()
+            }
+            checkSync(file.accounts.map { it.uuid }, file.accounts.map { it.deviceId })
+            checkSync(file.categories.map { it.uuid }, file.categories.map { it.deviceId })
+            checkSync(file.transactions.map { it.uuid }, file.transactions.map { it.deviceId })
+            checkSync(file.budgets.map { it.uuid }, file.budgets.map { it.deviceId })
+            checkSync(file.debts.map { it.uuid }, file.debts.map { it.deviceId })
+            checkSync(file.debtEntries.map { it.uuid }, file.debtEntries.map { it.deviceId })
+            checkSync(file.recurringRules.map { it.uuid }, file.recurringRules.map { it.deviceId })
+            checkSync(file.merchantRules.map { it.uuid }, file.merchantRules.map { it.deviceId })
         }
         if (file.accounts.isEmpty()) invalid()
         val accountIds = file.accounts.map { it.id }
@@ -251,7 +312,16 @@ object BackupJson {
         put(key, value ?: JSONObject.NULL)
     }
 
-    private fun accountToJson(a: BackupAccount) = JSONObject().apply {
+    /** formatVersion 7: the sync metadata. [updatedAt] is null for records that already write their own updatedAt. */
+    private fun JSONObject.putSync(formatVersion: Int, uuid: String, updatedAt: Long?, deviceId: String, deleted: Boolean) {
+        if (formatVersion < 7) return
+        put("uuid", uuid)
+        if (updatedAt != null) put("updatedAt", updatedAt)
+        put("deviceId", deviceId)
+        put("deleted", deleted)
+    }
+
+    private fun accountToJson(a: BackupAccount, formatVersion: Int) = JSONObject().apply {
         put("id", a.id)
         put("name", a.name)
         put("type", a.type.name)
@@ -259,9 +329,10 @@ object BackupJson {
         put("archived", a.archived)
         put("sortOrder", a.sortOrder)
         put("createdAt", a.createdAt)
+        putSync(formatVersion, a.uuid, a.updatedAt, a.deviceId, a.deleted)
     }
 
-    private fun categoryToJson(c: BackupCategory) = JSONObject().apply {
+    private fun categoryToJson(c: BackupCategory, formatVersion: Int) = JSONObject().apply {
         put("id", c.id)
         put("name", c.name)
         put("kind", c.kind.name)
@@ -269,9 +340,10 @@ object BackupJson {
         put("iconKey", c.iconKey)
         put("archived", c.archived)
         put("sortOrder", c.sortOrder)
+        putSync(formatVersion, c.uuid, c.updatedAt, c.deviceId, c.deleted)
     }
 
-    private fun transactionToJson(t: BackupTransaction) = JSONObject().apply {
+    private fun transactionToJson(t: BackupTransaction, formatVersion: Int) = JSONObject().apply {
         put("id", t.id)
         put("type", t.type.name)
         put("amountCents", t.amountCents)
@@ -284,14 +356,16 @@ object BackupJson {
         putNullable("recurringId", t.recurringId)
         put("createdAt", t.createdAt)
         put("updatedAt", t.updatedAt)
+        putSync(formatVersion, t.uuid, null, t.deviceId, t.deleted)
     }
 
-    private fun budgetToJson(b: BackupBudget) = JSONObject().apply {
+    private fun budgetToJson(b: BackupBudget, formatVersion: Int) = JSONObject().apply {
         put("id", b.id)
         putNullable("categoryId", b.categoryId)
         put("limitCents", b.limitCents)
         put("startPeriod", b.startPeriod)
         put("createdAt", b.createdAt)
+        putSync(formatVersion, b.uuid, b.updatedAt, b.deviceId, b.deleted)
     }
 
     private fun JSONObject.putNullableInt(key: String, value: Int?) {
@@ -315,9 +389,10 @@ object BackupJson {
             putNullableInt("totalInstallments", d.totalInstallments)
             putNullableInt("installmentsPaidBefore", d.installmentsPaidBefore)
         }
+        putSync(formatVersion, d.uuid, d.updatedAt, d.deviceId, d.deleted)
     }
 
-    private fun debtEntryToJson(e: BackupDebtEntry) = JSONObject().apply {
+    private fun debtEntryToJson(e: BackupDebtEntry, formatVersion: Int) = JSONObject().apply {
         put("id", e.id)
         put("debtId", e.debtId)
         put("type", e.type.name)
@@ -325,9 +400,10 @@ object BackupJson {
         put("date", e.date.toString())
         put("note", e.note)
         put("createdAt", e.createdAt)
+        putSync(formatVersion, e.uuid, e.updatedAt, e.deviceId, e.deleted)
     }
 
-    private fun recurringRuleToJson(r: BackupRecurringRule) = JSONObject().apply {
+    private fun recurringRuleToJson(r: BackupRecurringRule, formatVersion: Int) = JSONObject().apply {
         put("id", r.id)
         put("name", r.name)
         put("kind", r.kind.name)
@@ -348,12 +424,14 @@ object BackupJson {
         put("remindDayBefore", r.remindDayBefore)
         put("active", r.active)
         put("createdAt", r.createdAt)
+        putSync(formatVersion, r.uuid, r.updatedAt, r.deviceId, r.deleted)
     }
 
-    private fun merchantRuleToJson(r: BackupMerchantRule) = JSONObject().apply {
+    private fun merchantRuleToJson(r: BackupMerchantRule, formatVersion: Int) = JSONObject().apply {
         put("merchantKey", r.merchantKey)
         put("categoryId", r.categoryId)
         put("updatedAt", r.updatedAt)
+        putSync(formatVersion, r.uuid, null, r.deviceId, r.deleted)
     }
 
     private fun importAppToJson(a: BackupImportApp) = JSONObject().apply {
@@ -374,6 +452,8 @@ object BackupJson {
     private fun <T> JSONArray.mapObjects(transform: (JSONObject) -> T): List<T> =
         (0 until length()).map { transform(getJSONObject(it)) }
 
+    private fun JSONObject.stringOrEmpty(key: String): String = if (isNull(key)) "" else getString(key)
+
     private fun JSONObject.nullableLong(key: String): Long? = if (isNull(key)) null else getLong(key)
 
     private fun accountFromJson(o: JSONObject) = BackupAccount(
@@ -384,6 +464,10 @@ object BackupJson {
         archived = o.getBoolean("archived"),
         sortOrder = o.getInt("sortOrder"),
         createdAt = o.getLong("createdAt"),
+        updatedAt = o.optLong("updatedAt", 0L),
+        uuid = o.stringOrEmpty("uuid"),
+        deviceId = o.stringOrEmpty("deviceId"),
+        deleted = o.optBoolean("deleted", false),
     )
 
     private fun categoryFromJson(o: JSONObject) = BackupCategory(
@@ -394,6 +478,10 @@ object BackupJson {
         iconKey = o.getString("iconKey"),
         archived = o.getBoolean("archived"),
         sortOrder = o.getInt("sortOrder"),
+        updatedAt = o.optLong("updatedAt", 0L),
+        uuid = o.stringOrEmpty("uuid"),
+        deviceId = o.stringOrEmpty("deviceId"),
+        deleted = o.optBoolean("deleted", false),
     )
 
     private fun transactionFromJson(o: JSONObject) = BackupTransaction(
@@ -409,6 +497,9 @@ object BackupJson {
         recurringId = o.nullableLong("recurringId"),
         createdAt = o.getLong("createdAt"),
         updatedAt = o.getLong("updatedAt"),
+        uuid = o.stringOrEmpty("uuid"),
+        deviceId = o.stringOrEmpty("deviceId"),
+        deleted = o.optBoolean("deleted", false),
     )
 
     private fun budgetFromJson(o: JSONObject) = BackupBudget(
@@ -417,6 +508,10 @@ object BackupJson {
         limitCents = o.getLong("limitCents"),
         startPeriod = o.getString("startPeriod"),
         createdAt = o.getLong("createdAt"),
+        updatedAt = o.optLong("updatedAt", 0L),
+        uuid = o.stringOrEmpty("uuid"),
+        deviceId = o.stringOrEmpty("deviceId"),
+        deleted = o.optBoolean("deleted", false),
     )
 
     private fun JSONObject.nullableInt(key: String): Int? = if (!has(key) || isNull(key)) null else getInt(key)
@@ -437,6 +532,10 @@ object BackupJson {
         type = if (version >= 4 && o.has("type")) DebtType.valueOf(o.getString("type")) else DebtType.OTHER,
         totalInstallments = if (version >= 4) o.nullableInt("totalInstallments") else null,
         installmentsPaidBefore = if (version >= 4) o.nullableInt("installmentsPaidBefore") else null,
+        updatedAt = o.optLong("updatedAt", 0L),
+        uuid = o.stringOrEmpty("uuid"),
+        deviceId = o.stringOrEmpty("deviceId"),
+        deleted = o.optBoolean("deleted", false),
     )
 
     private fun debtEntryFromJson(o: JSONObject) = BackupDebtEntry(
@@ -447,6 +546,10 @@ object BackupJson {
         date = LocalDate.parse(o.getString("date")),
         note = o.getString("note"),
         createdAt = o.getLong("createdAt"),
+        updatedAt = o.optLong("updatedAt", 0L),
+        uuid = o.stringOrEmpty("uuid"),
+        deviceId = o.stringOrEmpty("deviceId"),
+        deleted = o.optBoolean("deleted", false),
     )
 
     private fun recurringRuleFromJson(o: JSONObject) = BackupRecurringRule(
@@ -470,12 +573,19 @@ object BackupJson {
         remindDayBefore = o.getBoolean("remindDayBefore"),
         active = o.getBoolean("active"),
         createdAt = o.getLong("createdAt"),
+        updatedAt = o.optLong("updatedAt", 0L),
+        uuid = o.stringOrEmpty("uuid"),
+        deviceId = o.stringOrEmpty("deviceId"),
+        deleted = o.optBoolean("deleted", false),
     )
 
     private fun merchantRuleFromJson(o: JSONObject) = BackupMerchantRule(
         merchantKey = o.getString("merchantKey"),
         categoryId = o.getLong("categoryId"),
         updatedAt = o.getLong("updatedAt"),
+        uuid = o.stringOrEmpty("uuid"),
+        deviceId = o.stringOrEmpty("deviceId"),
+        deleted = o.optBoolean("deleted", false),
     )
 
     private fun importAppFromJson(o: JSONObject) = BackupImportApp(

@@ -55,34 +55,38 @@ private const val ROW_SELECT = """
 interface TransactionDao {
 
     /** Transactions whose calendar day is between the two epoch days (inclusive), newest first. */
-    @Query(ROW_SELECT + " WHERE t.date BETWEEN :fromEpochDay AND :toEpochDay ORDER BY t.date DESC, t.id DESC")
+    @Query(ROW_SELECT + " WHERE t.deleted = 0 AND t.date BETWEEN :fromEpochDay AND :toEpochDay ORDER BY t.date DESC, t.id DESC")
     fun observeBetween(fromEpochDay: Long, toEpochDay: Long): Flow<List<TransactionRow>>
 
     /** Payments to one debt (EXPENSE transactions with this debtId), newest first. */
-    @Query(ROW_SELECT + " WHERE t.debtId = :debtId AND t.type = 'EXPENSE' ORDER BY t.date DESC, t.id DESC")
+    @Query(ROW_SELECT + " WHERE t.deleted = 0 AND t.debtId = :debtId AND t.type = 'EXPENSE' ORDER BY t.date DESC, t.id DESC")
     fun observeForDebt(debtId: Long): Flow<List<TransactionRow>>
 
-    @Query(ROW_SELECT + " ORDER BY t.date DESC, t.id DESC LIMIT :limit")
+    @Query(ROW_SELECT + " WHERE t.deleted = 0 ORDER BY t.date DESC, t.id DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<TransactionRow>>
 
     /** Every transaction with its names, oldest first (CSV export). */
-    @Query(ROW_SELECT + " ORDER BY t.date ASC, t.id ASC")
+    @Query(ROW_SELECT + " WHERE t.deleted = 0 ORDER BY t.date ASC, t.id ASC")
     suspend fun getAllRows(): List<TransactionRow>
 
-    @Query("SELECT date, type, amountCents, categoryId, debtId FROM transactions")
+    @Query("SELECT date, type, amountCents, categoryId, debtId FROM transactions WHERE deleted = 0")
     fun observeInsightRows(): Flow<List<InsightRow>>
 
-    @Query("SELECT COUNT(*) FROM transactions")
+    @Query("SELECT COUNT(*) FROM transactions WHERE deleted = 0")
     fun observeCount(): Flow<Int>
 
-    @Query("SELECT * FROM transactions WHERE id = :id")
+    @Query("SELECT * FROM transactions WHERE id = :id AND deleted = 0")
     suspend fun getById(id: Long): TransactionEntity?
 
-    @Query("SELECT * FROM transactions")
+    @Query("SELECT * FROM transactions WHERE deleted = 0")
     suspend fun getAll(): List<TransactionEntity>
 
+    /** Every row including tombstones (backup and sync only). */
+    @Query("SELECT * FROM transactions ORDER BY id ASC")
+    suspend fun getAllWithDeleted(): List<TransactionEntity>
+
     /** Transactions whose calendar day is between the two epoch days (inclusive), for the import duplicate check. */
-    @Query("SELECT * FROM transactions WHERE date BETWEEN :fromEpochDay AND :toEpochDay")
+    @Query("SELECT * FROM transactions WHERE deleted = 0 AND date BETWEEN :fromEpochDay AND :toEpochDay")
     suspend fun getBetween(fromEpochDay: Long, toEpochDay: Long): List<TransactionEntity>
 
     @Insert
@@ -91,12 +95,14 @@ interface TransactionDao {
     @Insert
     suspend fun insertAll(transactions: List<TransactionEntity>): List<Long>
 
+    /** Hard delete of everything: only for replacing the whole database from a backup. */
     @Query("DELETE FROM transactions")
     suspend fun deleteAll()
 
     @Update
     suspend fun update(transaction: TransactionEntity)
 
-    @Query("DELETE FROM transactions WHERE id = :id")
-    suspend fun deleteById(id: Long)
+    /** Soft delete: the row stays as a tombstone so the deletion can be synced. */
+    @Query("UPDATE transactions SET deleted = 1, updatedAt = :at, deviceId = :deviceId WHERE id = :id")
+    suspend fun softDelete(id: Long, at: Long, deviceId: String)
 }

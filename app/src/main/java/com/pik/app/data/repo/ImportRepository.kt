@@ -48,6 +48,7 @@ class ImportRepository @Inject constructor(
     private val transactionDao: TransactionDao,
     private val accountDao: AccountDao,
     private val prefs: PikPreferences,
+    private val stamp: SyncStamp,
 ) {
     fun observePending(): Flow<List<ImportItemEntity>> = dao.observePending()
 
@@ -71,6 +72,7 @@ class ImportRepository @Inject constructor(
         date: LocalDate,
         rawText: String,
     ): Boolean {
+        val s = stamp.now()
         val inserted = dao.insert(
             ImportItemEntity(
                 source = source,
@@ -83,7 +85,9 @@ class ImportRepository @Inject constructor(
                 rawText = rawText.take(MAX_RAW_TEXT),
                 status = ImportStatus.PENDING,
                 suggestion = ImportMatcher.defaultSuggestion(payment.direction),
-                createdAt = System.currentTimeMillis(),
+                createdAt = s.at,
+                updatedAt = s.at,
+                deviceId = s.deviceId,
             ),
         )
         if (inserted == -1L) return false
@@ -95,7 +99,7 @@ class ImportRepository @Inject constructor(
     suspend fun addFileRows(accountId: Long, rows: List<StatementRow>): FileImportResult {
         var added = 0
         var known = 0
-        val now = System.currentTimeMillis()
+        val s = stamp.now()
         db.withTransaction {
             for (row in rows) {
                 val inserted = dao.insert(
@@ -110,7 +114,9 @@ class ImportRepository @Inject constructor(
                         rawText = row.rawText.take(MAX_RAW_TEXT),
                         status = ImportStatus.PENDING,
                         suggestion = ImportMatcher.defaultSuggestion(row.direction),
-                        createdAt = now,
+                        createdAt = s.at,
+                        updatedAt = s.at,
+                        deviceId = s.deviceId,
                     ),
                 )
                 if (inserted == -1L) known++ else added++
@@ -122,10 +128,11 @@ class ImportRepository @Inject constructor(
 
     // ---- housekeeping ----
 
-    /** Called when the Inbox opens: forgets old handled items and checks the pending ones again. */
+    /** Called when the Inbox opens: forgets old handled items (soft delete) and checks the pending ones again. */
     suspend fun refresh() {
-        val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(HANDLED_KEEP_DAYS)
-        dao.deleteHandledBefore(cutoff)
+        val s = stamp.now()
+        val cutoff = s.at - TimeUnit.DAYS.toMillis(HANDLED_KEEP_DAYS)
+        dao.softDeleteHandledBefore(cutoff, s.at, s.deviceId)
         runMatching()
     }
 
@@ -156,6 +163,7 @@ class ImportRepository @Inject constructor(
                 bankAccountId = ImportMatcher.pickBankAccount(accounts, bankIds),
             )
             val results = ImportMatcher.matchPending(pending.map { it.toRef() }, context).associateBy { it.itemId }
+            val s = stamp.now()
             for (item in pending) {
                 val r = results[item.id] ?: continue
                 val updated = item.copy(
@@ -164,7 +172,7 @@ class ImportRepository @Inject constructor(
                     transferAccountId = r.transferAccountId,
                     suggestedCategoryId = r.suggestedCategoryId,
                 )
-                if (updated != item) dao.update(updated)
+                if (updated != item) dao.update(updated.copy(updatedAt = s.at, deviceId = s.deviceId))
             }
         }
     }
@@ -174,26 +182,30 @@ class ImportRepository @Inject constructor(
     /** Remembers the category the user chose for this item (it is also learned when the item is added). */
     suspend fun setCategory(id: Long, categoryId: Long?) {
         val item = dao.getById(id) ?: return
-        dao.update(item.copy(suggestedCategoryId = categoryId))
+        val s = stamp.now()
+        dao.update(item.copy(suggestedCategoryId = categoryId, updatedAt = s.at, deviceId = s.deviceId))
     }
 
     suspend fun setAccount(id: Long, accountId: Long) {
         val item = dao.getById(id) ?: return
-        dao.update(item.copy(accountId = accountId))
+        val s = stamp.now()
+        dao.update(item.copy(accountId = accountId, updatedAt = s.at, deviceId = s.deviceId))
         runMatching()
     }
 
     suspend fun dismiss(id: Long) {
         val item = dao.getById(id) ?: return
         if (item.status == ImportStatus.ADDED) return
-        dao.update(item.copy(status = ImportStatus.DISMISSED))
+        val s = stamp.now()
+        dao.update(item.copy(status = ImportStatus.DISMISSED, updatedAt = s.at, deviceId = s.deviceId))
     }
 
     /** Brings back an item that was marked as "Already in Pik" (it is not checked for duplicates again). */
     suspend fun restore(id: Long) {
         val item = dao.getById(id) ?: return
         if (item.status != ImportStatus.DUPLICATE) return
-        dao.update(item.copy(status = ImportStatus.PENDING, restored = true))
+        val s = stamp.now()
+        dao.update(item.copy(status = ImportStatus.PENDING, restored = true, updatedAt = s.at, deviceId = s.deviceId))
     }
 
     /**
@@ -206,7 +218,8 @@ class ImportRepository @Inject constructor(
             val item = dao.getById(id) ?: return@withTransaction AddItemResult.NOT_PENDING
             if (item.status != ImportStatus.PENDING) return@withTransaction AddItemResult.NOT_PENDING
             val account = accountId ?: item.accountId ?: return@withTransaction AddItemResult.NEEDS_ACCOUNT
-            val now = System.currentTimeMillis()
+            val s = stamp.now()
+            val now = s.at
             val entity: TransactionEntity
             var learnedCategory: Long? = null
             val transfer = item.transferAccountId
@@ -215,14 +228,14 @@ class ImportRepository @Inject constructor(
                     entity = TransactionEntity(
                         type = TransactionType.TRANSFER, amountCents = item.amountCents, date = item.date,
                         accountId = account, toAccountId = transfer, note = item.merchant.take(MAX_NOTE),
-                        createdAt = now, updatedAt = now,
+                        createdAt = now, updatedAt = now, deviceId = s.deviceId,
                     )
                 }
                 item.suggestion == ImportSuggestion.TRANSFER_IN && transfer != null && transfer != account -> {
                     entity = TransactionEntity(
                         type = TransactionType.TRANSFER, amountCents = item.amountCents, date = item.date,
                         accountId = transfer, toAccountId = account, note = item.merchant.take(MAX_NOTE),
-                        createdAt = now, updatedAt = now,
+                        createdAt = now, updatedAt = now, deviceId = s.deviceId,
                     )
                 }
                 else -> {
@@ -232,13 +245,18 @@ class ImportRepository @Inject constructor(
                         type = if (item.direction == ImportDirection.OUT) TransactionType.EXPENSE else TransactionType.INCOME,
                         amountCents = item.amountCents, date = item.date, accountId = account,
                         categoryId = category, note = item.merchant.take(MAX_NOTE),
-                        createdAt = now, updatedAt = now,
+                        createdAt = now, updatedAt = now, deviceId = s.deviceId,
                     )
                 }
             }
             val txId = transactionDao.insert(entity)
-            dao.update(item.copy(status = ImportStatus.ADDED, transactionId = txId, accountId = account))
-            learnedCategory?.let { learn(item.merchant, it, now) }
+            dao.update(
+                item.copy(
+                    status = ImportStatus.ADDED, transactionId = txId, accountId = account,
+                    updatedAt = now, deviceId = s.deviceId,
+                ),
+            )
+            learnedCategory?.let { learn(item.merchant, it, s) }
             AddItemResult.ADDED
         }
 
@@ -260,15 +278,21 @@ class ImportRepository @Inject constructor(
     suspend fun markAdded(id: Long, transactionId: Long, categoryId: Long?) {
         db.withTransaction {
             val item = dao.getById(id) ?: return@withTransaction
-            dao.update(item.copy(status = ImportStatus.ADDED, transactionId = transactionId))
-            if (categoryId != null) learn(item.merchant, categoryId, System.currentTimeMillis())
+            val s = stamp.now()
+            dao.update(item.copy(status = ImportStatus.ADDED, transactionId = transactionId, updatedAt = s.at, deviceId = s.deviceId))
+            if (categoryId != null) learn(item.merchant, categoryId, s)
         }
     }
 
-    private suspend fun learn(merchant: String, categoryId: Long, now: Long) {
+    /** Learns (or updates, or revives a deleted) rule for the merchant. An existing rule keeps its uuid. */
+    private suspend fun learn(merchant: String, categoryId: Long, s: WriteStamp) {
         val key = MerchantKey.normalise(merchant)
         if (key.isEmpty()) return
-        ruleDao.upsert(MerchantRuleEntity(key, categoryId, now))
+        val existing = ruleDao.getByKeyWithDeleted(key)
+        ruleDao.upsert(
+            existing?.copy(categoryId = categoryId, deleted = false, updatedAt = s.at, deviceId = s.deviceId)
+                ?: MerchantRuleEntity(key, categoryId, s.at, deviceId = s.deviceId),
+        )
     }
 
     private fun ImportItemEntity.toRef() = ItemRef(

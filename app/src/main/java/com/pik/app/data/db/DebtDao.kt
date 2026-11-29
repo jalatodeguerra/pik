@@ -15,16 +15,20 @@ data class DebtSum(
 @Dao
 interface DebtDao {
 
-    @Query("SELECT * FROM debts ORDER BY archived ASC, sortOrder ASC, id ASC")
+    @Query("SELECT * FROM debts WHERE deleted = 0 ORDER BY archived ASC, sortOrder ASC, id ASC")
     fun observeAll(): Flow<List<DebtEntity>>
 
-    @Query("SELECT * FROM debts ORDER BY id ASC")
+    @Query("SELECT * FROM debts WHERE deleted = 0 ORDER BY id ASC")
     suspend fun getAll(): List<DebtEntity>
 
-    @Query("SELECT * FROM debts WHERE id = :id")
+    /** Every row including tombstones (backup and sync only). */
+    @Query("SELECT * FROM debts ORDER BY id ASC")
+    suspend fun getAllWithDeleted(): List<DebtEntity>
+
+    @Query("SELECT * FROM debts WHERE id = :id AND deleted = 0")
     suspend fun getById(id: Long): DebtEntity?
 
-    @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM debts")
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM debts WHERE deleted = 0")
     suspend fun maxSortOrder(): Int
 
     @Insert
@@ -36,18 +40,21 @@ interface DebtDao {
     @Update
     suspend fun update(debt: DebtEntity)
 
-    @Query("DELETE FROM debts WHERE id = :id")
-    suspend fun deleteById(id: Long)
+    /** Soft delete: the row stays as a tombstone so the deletion can be synced. */
+    @Query("UPDATE debts SET deleted = 1, updatedAt = :at, deviceId = :deviceId WHERE id = :id")
+    suspend fun softDelete(id: Long, at: Long, deviceId: String)
 
+    /** Hard delete of everything: only for replacing the whole database from a backup. */
     @Query("DELETE FROM debts")
     suspend fun deleteAll()
 
     // ---- entries ----
 
+    /** Every entry including tombstones (backup and sync only). */
     @Query("SELECT * FROM debt_entries ORDER BY id ASC")
-    suspend fun getAllEntries(): List<DebtEntryEntity>
+    suspend fun getAllEntriesWithDeleted(): List<DebtEntryEntity>
 
-    @Query("SELECT * FROM debt_entries WHERE debtId = :debtId")
+    @Query("SELECT * FROM debt_entries WHERE debtId = :debtId AND deleted = 0")
     fun observeEntries(debtId: Long): Flow<List<DebtEntryEntity>>
 
     @Insert
@@ -56,15 +63,21 @@ interface DebtDao {
     @Insert
     suspend fun insertEntries(entries: List<DebtEntryEntity>): List<Long>
 
-    @Query("DELETE FROM debt_entries WHERE id = :id")
-    suspend fun deleteEntry(id: Long)
+    /** Soft delete of one entry. */
+    @Query("UPDATE debt_entries SET deleted = 1, updatedAt = :at, deviceId = :deviceId WHERE id = :id")
+    suspend fun softDeleteEntry(id: Long, at: Long, deviceId: String)
 
+    /** The entries of a debt go with it (what ON DELETE CASCADE did). */
+    @Query("UPDATE debt_entries SET deleted = 1, updatedAt = :at, deviceId = :deviceId WHERE debtId = :debtId AND deleted = 0")
+    suspend fun softDeleteEntriesOfDebt(debtId: Long, at: Long, deviceId: String)
+
+    /** Hard delete of everything: only for replacing the whole database from a backup. */
     @Query("DELETE FROM debt_entries")
     suspend fun deleteAllEntries()
 
     // ---- sums ----
 
-    @Query("SELECT debtId AS debtId, SUM(amountCents) AS sumCents FROM debt_entries GROUP BY debtId")
+    @Query("SELECT debtId AS debtId, SUM(amountCents) AS sumCents FROM debt_entries WHERE deleted = 0 GROUP BY debtId")
     fun observeEntrySums(): Flow<List<DebtSum>>
 
     /** Payments = EXPENSE transactions that have a debtId. */
@@ -72,7 +85,7 @@ interface DebtDao {
         """
         SELECT debtId AS debtId, SUM(amountCents) AS sumCents
         FROM transactions
-        WHERE debtId IS NOT NULL AND type = 'EXPENSE'
+        WHERE debtId IS NOT NULL AND type = 'EXPENSE' AND deleted = 0
         GROUP BY debtId
         """,
     )
@@ -86,7 +99,7 @@ interface DebtDao {
         """
         SELECT t.debtId AS debtId, COUNT(*) AS sumCents
         FROM transactions t INNER JOIN debts d ON d.id = t.debtId
-        WHERE t.type = 'EXPENSE' AND d.minPaymentCents > 0 AND t.amountCents * 10 >= d.minPaymentCents * 9
+        WHERE t.type = 'EXPENSE' AND t.deleted = 0 AND d.minPaymentCents > 0 AND t.amountCents * 10 >= d.minPaymentCents * 9
         GROUP BY t.debtId
         """,
     )
@@ -97,7 +110,7 @@ interface DebtDao {
         """
         SELECT t.debtId AS debtId, MAX(t.date) AS sumCents
         FROM transactions t INNER JOIN debts d ON d.id = t.debtId
-        WHERE t.type = 'EXPENSE' AND d.minPaymentCents > 0 AND t.amountCents * 10 >= d.minPaymentCents * 9
+        WHERE t.type = 'EXPENSE' AND t.deleted = 0 AND d.minPaymentCents > 0 AND t.amountCents * 10 >= d.minPaymentCents * 9
         GROUP BY t.debtId
         """,
     )
@@ -111,19 +124,19 @@ interface DebtDao {
         """
         SELECT COUNT(*)
         FROM transactions t INNER JOIN debts d ON d.id = t.debtId
-        WHERE t.debtId = :debtId AND t.type = 'EXPENSE' AND t.date >= :fromEpochDay
+        WHERE t.debtId = :debtId AND t.type = 'EXPENSE' AND t.deleted = 0 AND t.date >= :fromEpochDay
           AND d.minPaymentCents > 0 AND t.amountCents * 10 >= d.minPaymentCents * 9
         """,
     )
     suspend fun rataPaymentCountSince(debtId: Long, fromEpochDay: Long): Int
 
-    @Query("SELECT COALESCE(SUM(amountCents), 0) FROM debt_entries WHERE debtId = :debtId")
+    @Query("SELECT COALESCE(SUM(amountCents), 0) FROM debt_entries WHERE debtId = :debtId AND deleted = 0")
     suspend fun entriesSum(debtId: Long): Long
 
-    @Query("SELECT COALESCE(SUM(amountCents), 0) FROM transactions WHERE debtId = :debtId AND type = 'EXPENSE'")
+    @Query("SELECT COALESCE(SUM(amountCents), 0) FROM transactions WHERE debtId = :debtId AND type = 'EXPENSE' AND deleted = 0")
     suspend fun paymentsSum(debtId: Long): Long
 
     /** Every transaction that points to the debt, whatever its type (decides whether it can be deleted). */
-    @Query("SELECT COUNT(*) FROM transactions WHERE debtId = :debtId")
+    @Query("SELECT COUNT(*) FROM transactions WHERE debtId = :debtId AND deleted = 0")
     suspend fun transactionCount(debtId: Long): Int
 }

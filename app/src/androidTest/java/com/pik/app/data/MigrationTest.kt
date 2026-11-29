@@ -10,6 +10,7 @@ import com.pik.app.data.db.MIGRATION_2_3
 import com.pik.app.data.db.MIGRATION_3_4
 import com.pik.app.data.db.MIGRATION_4_5
 import com.pik.app.data.db.MIGRATION_5_6
+import com.pik.app.data.db.MIGRATION_6_7
 import com.pik.app.data.db.PikDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -39,7 +40,8 @@ class MigrationTest {
             ApplicationProvider.getApplicationContext(),
             PikDatabase::class.java,
             TEST_DB,
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+            .build()
         // Opening validates the schema against the current entities.
         db.openHelper.writableDatabase
         db.close()
@@ -520,6 +522,138 @@ class MigrationTest {
             assertTrue(it.moveToFirst())
             assertEquals("COOP", it.getString(0))
         }
+    }
+
+    /** The nine tables that carry the sync metadata since version 7. */
+    private val syncTables = listOf(
+        "accounts", "categories", "transactions", "budgets", "debts", "debt_entries",
+        "recurring_rules", "import_items", "merchant_rules",
+    )
+
+    private val uuidPattern = Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+
+    private fun insertVersion6Rows(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        insertBaseRows(db)
+        insertVersion3Debt(db)
+        db.execSQL("INSERT INTO accounts (id, name, type, startingBalanceCents, archived, sortOrder, createdAt) VALUES (2, 'Cash', 'CASH', 0, 0, 1, 1)")
+        db.execSQL("INSERT INTO budgets (id, categoryId, limitCents, startPeriod, createdAt) VALUES (1, 7, 30000, '2026-11', 4)")
+        db.execSQL("INSERT INTO budgets (id, categoryId, limitCents, startPeriod, createdAt) VALUES (2, NULL, 90000, '2026-11', 4)")
+        db.execSQL(
+            "INSERT INTO recurring_rules (id, name, kind, transactionType, amountCents, accountId, categoryId, " +
+                "debtId, note, startDate, intervalCount, intervalUnit, dayOfMonth, endDate, maxOccurrences, " +
+                "occurrencesDone, nextDueDate, remindDayBefore, active, createdAt) " +
+                "VALUES (1, 'Rent', 'BILL', 'EXPENSE', 65000, 1, 7, NULL, '', 20400, 1, 'MONTH', 5, NULL, NULL, " +
+                "0, 20400, 1, 1, 9)",
+        )
+        db.execSQL(
+            "INSERT INTO import_items (id, source, sourceKey, accountId, direction, amountCents, merchant, date, " +
+                "rawText, status, suggestion, transferAccountId, suggestedCategoryId, transactionId, restored, createdAt) " +
+                "VALUES (1, 'NEXI', 'key-1', 1, 'OUT', 1250, 'CONAD', 20400, 'raw', 'PENDING', 'EXPENSE', NULL, 7, NULL, 0, 5)",
+        )
+        db.execSQL("INSERT INTO merchant_rules (merchantKey, categoryId, updatedAt) VALUES ('CONAD', 7, 6)")
+    }
+
+    /**
+     * Version 6 -> 7: every row of every user-data table keeps its data and its Long id, gets a random uuid
+     * (unique), the placeholder device id, deleted = 0 and, where the table had no updatedAt, the time of the
+     * migration; transactions and merchant_rules keep their own updatedAt. New rows can still be inserted with
+     * the new columns, and the uuid is unique.
+     */
+    @Test
+    fun migrate6To7AddsSyncMetadataAndKeepsEverything() {
+        helper.createDatabase(TEST_DB, 6).apply {
+            insertVersion6Rows(this)
+            close()
+        }
+
+        val before = System.currentTimeMillis()
+        val db = helper.runMigrationsAndValidate(TEST_DB, 7, true, MIGRATION_6_7)
+        val after = System.currentTimeMillis()
+
+        assertBaseRowsSurvived(db)
+        assertOldDebtSurvived(db)
+        db.query("SELECT name, amountCents FROM recurring_rules WHERE id = 1").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("Rent", it.getString(0))
+            assertEquals(65000L, it.getLong(1))
+        }
+        db.query("SELECT merchant, sourceKey FROM import_items WHERE id = 1").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("CONAD", it.getString(0))
+        }
+        db.query("SELECT categoryId FROM budgets WHERE id = 2").use {
+            assertTrue(it.moveToFirst())
+            assertTrue(it.isNull(0))
+        }
+
+        for (table in syncTables) {
+            db.query("SELECT uuid, deviceId, deleted, updatedAt FROM $table").use {
+                assertTrue("$table must have rows", it.count > 0)
+                while (it.moveToNext()) {
+                    assertTrue("$table uuid: ${it.getString(0)}", uuidPattern.matches(it.getString(0)))
+                    assertEquals("local", it.getString(1))
+                    assertEquals(0, it.getInt(2))
+                    val updatedAt = it.getLong(3)
+                    when (table) {
+                        // these two already had updatedAt, and keep it
+                        "transactions" -> assertEquals(2L, updatedAt)
+                        "merchant_rules" -> assertEquals(6L, updatedAt)
+                        else -> assertTrue("$table updatedAt $updatedAt", updatedAt in before..after)
+                    }
+                }
+            }
+            db.query("SELECT COUNT(*), COUNT(DISTINCT uuid) FROM $table").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("$table uuids must be distinct", it.getInt(0), it.getInt(1))
+            }
+        }
+
+        // the uuid column is unique
+        var duplicateBlocked = false
+        try {
+            db.execSQL(
+                "INSERT INTO accounts (name, type, startingBalanceCents, archived, sortOrder, createdAt, uuid, updatedAt, " +
+                    "deviceId, deleted) SELECT 'Copy', 'CASH', 0, 0, 5, 1, uuid, 1, 'dev', 0 FROM accounts WHERE id = 1",
+            )
+        } catch (e: android.database.sqlite.SQLiteConstraintException) {
+            duplicateBlocked = true
+        }
+        assertTrue("accounts.uuid must be unique", duplicateBlocked)
+
+        // a row written like the new code does it
+        db.execSQL(
+            "INSERT INTO accounts (id, name, type, startingBalanceCents, archived, sortOrder, createdAt, uuid, updatedAt, " +
+                "deviceId, deleted) VALUES (30, 'New', 'CASH', 0, 0, 6, 1, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 77, 'dev', 1)",
+        )
+        db.query("SELECT deleted, deviceId, updatedAt FROM accounts WHERE id = 30").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(1, it.getInt(0))
+            assertEquals("dev", it.getString(1))
+            assertEquals(77L, it.getLong(2))
+        }
+        db.close()
+    }
+
+    @Test
+    fun migrate1To7KeepsDataThroughEveryMigration() {
+        helper.createDatabase(TEST_DB, 1).apply {
+            insertBaseRows(this)
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(
+            TEST_DB, 7, true,
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
+        )
+
+        assertBaseRowsSurvived(db)
+        for (table in listOf("accounts", "categories", "transactions")) {
+            db.query("SELECT uuid FROM $table").use {
+                assertTrue(it.moveToFirst())
+                assertTrue(uuidPattern.matches(it.getString(0)))
+            }
+        }
+        db.close()
     }
 
     private companion object {

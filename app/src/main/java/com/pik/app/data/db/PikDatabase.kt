@@ -9,7 +9,7 @@ import androidx.room.TypeConverters
         DebtEntity::class, DebtEntryEntity::class, RecurringRuleEntity::class,
         ImportItemEntity::class, MerchantRuleEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)

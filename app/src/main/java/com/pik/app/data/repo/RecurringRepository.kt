@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.datetime.LocalDate
 import com.pik.app.domain.YearMonth
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import com.pik.app.domain.plusMonths
@@ -47,6 +48,7 @@ class RecurringRepository @Inject constructor(
     private val dao: RecurringDao,
     private val transactionDao: TransactionDao,
     private val debtDao: DebtDao,
+    private val stamp: SyncStamp,
 ) {
     /** Every rule, soonest next date first. */
     fun observeRules(): Flow<List<RecurringRuleEntity>> = dao.observeAll()
@@ -72,12 +74,15 @@ class RecurringRepository @Inject constructor(
      */
     suspend fun save(id: Long?, input: RecurringInput, today: LocalDate = LocalDate.now()): Long = db.withTransaction {
         val existing = id?.let { dao.getById(it) }
+        val s = stamp.now()
         if (existing != null && existing.debtId != null) {
             dao.update(
                 existing.copy(
                     accountId = input.accountId,
                     remindDayBefore = input.remindDayBefore,
                     note = input.note.trim(),
+                    updatedAt = s.at,
+                    deviceId = s.deviceId,
                 ),
             )
             return@withTransaction existing.id
@@ -119,7 +124,10 @@ class RecurringRepository @Inject constructor(
             nextDueDate = RecurrenceCalculator.nextDueDate(schedule, done),
             remindDayBefore = input.remindDayBefore,
             active = !finished,
-            createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+            createdAt = existing?.createdAt ?: s.at,
+            uuid = existing?.uuid ?: UUID.randomUUID().toString(),
+            updatedAt = s.at,
+            deviceId = s.deviceId,
         )
         if (existing == null) dao.insert(rule) else {
             dao.update(rule)
@@ -127,8 +135,11 @@ class RecurringRepository @Inject constructor(
         }
     }
 
-    /** Deletes the rule. The transactions it created stay as they are (their recurringId is not touched). */
-    suspend fun delete(id: Long) = dao.deleteById(id)
+    /** Soft deletes the rule. The transactions it created stay as they are (their recurringId is not touched). */
+    suspend fun delete(id: Long) {
+        val s = stamp.now()
+        dao.softDelete(id, s.at, s.deviceId)
+    }
 
     // ---- confirm / skip ----
 
@@ -142,7 +153,7 @@ class RecurringRepository @Inject constructor(
         val rule = dao.getById(ruleId) ?: return@withTransaction null
         if (!rule.active || amountCents <= 0L) return@withTransaction null
         if (RecurrenceCalculator.isFinished(rule.schedule, rule.occurrencesDone)) return@withTransaction null
-        val now = System.currentTimeMillis()
+        val s = stamp.now()
         val txId = transactionDao.insert(
             TransactionEntity(
                 type = rule.transactionType,
@@ -153,8 +164,9 @@ class RecurringRepository @Inject constructor(
                 note = rule.note.ifBlank { if (rule.debtId == null) rule.name else "" },
                 debtId = rule.debtId,
                 recurringId = rule.id,
-                createdAt = now,
-                updatedAt = now,
+                createdAt = s.at,
+                updatedAt = s.at,
+                deviceId = s.deviceId,
             ),
         )
         advance(rule)
@@ -171,11 +183,14 @@ class RecurringRepository @Inject constructor(
     private suspend fun advance(rule: RecurringRuleEntity) {
         val done = rule.occurrencesDone + 1
         val schedule = rule.schedule
+        val s = stamp.now()
         dao.update(
             rule.copy(
                 occurrencesDone = done,
                 nextDueDate = RecurrenceCalculator.nextDueDate(schedule, done),
                 active = !RecurrenceCalculator.isFinished(schedule, done),
+                updatedAt = s.at,
+                deviceId = s.deviceId,
             ),
         )
     }
@@ -185,7 +200,7 @@ class RecurringRepository @Inject constructor(
     /**
      * Makes the debt's payment rule match the debt. With [enabled] and a minimum payment above zero: creates the
      * DEBT_PAYMENT rule (amount = the minimum payment or instalment, day = the debt's due day, name = the debt's
-     * name, account = [accountId]) or updates the existing one's amount, day and name. Otherwise deletes the rule.
+     * name, account = [accountId]) or updates the existing one's amount, day and name. Otherwise soft deletes the rule.
      * A new rule starts on the due day of this month when it is still ahead and this month's instalment was not
      * paid yet, otherwise next month, so linking a debt never makes up overdue payments.
      */
@@ -193,8 +208,9 @@ class RecurringRepository @Inject constructor(
         db.withTransaction {
             val debt = debtDao.getById(debtId) ?: return@withTransaction
             val rule = dao.getByDebtId(debtId)
+            val s = stamp.now()
             if (!enabled || debt.minPaymentCents <= 0L) {
-                if (rule != null) dao.deleteById(rule.id)
+                if (rule != null) dao.softDelete(rule.id, s.at, s.deviceId)
                 return@withTransaction
             }
             if (rule == null) {
@@ -217,7 +233,9 @@ class RecurringRepository @Inject constructor(
                         occurrencesDone = 0,
                         nextDueDate = RecurrenceCalculator.nextDueDate(schedule, 0),
                         active = !debt.archived,
-                        createdAt = System.currentTimeMillis(),
+                        createdAt = s.at,
+                        updatedAt = s.at,
+                        deviceId = s.deviceId,
                     ),
                 )
             } else {
@@ -228,6 +246,8 @@ class RecurringRepository @Inject constructor(
                         amountCents = debt.minPaymentCents,
                         dayOfMonth = debt.dueDay,
                         nextDueDate = RecurrenceCalculator.nextDueDate(schedule, rule.occurrencesDone),
+                        updatedAt = s.at,
+                        deviceId = s.deviceId,
                     ),
                 )
             }
@@ -242,8 +262,9 @@ class RecurringRepository @Inject constructor(
     suspend fun setDebtRuleActive(debtId: Long, active: Boolean, today: LocalDate = LocalDate.now()) {
         db.withTransaction {
             val rule = dao.getByDebtId(debtId) ?: return@withTransaction
+            val s = stamp.now()
             if (!active) {
-                dao.update(rule.copy(active = false))
+                dao.update(rule.copy(active = false, updatedAt = s.at, deviceId = s.deviceId))
                 return@withTransaction
             }
             val schedule = rule.schedule
@@ -253,6 +274,8 @@ class RecurringRepository @Inject constructor(
                     occurrencesDone = done,
                     nextDueDate = RecurrenceCalculator.nextDueDate(schedule, done),
                     active = !RecurrenceCalculator.isFinished(schedule, done),
+                    updatedAt = s.at,
+                    deviceId = s.deviceId,
                 ),
             )
         }
