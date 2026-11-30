@@ -18,7 +18,8 @@ import com.pik.app.domain.Money
 import com.pik.app.domain.RecurringPlanner
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
+import com.pik.app.domain.now
 
 /**
  * Runs about once a day. Posts one notification that lists what is due tomorrow (rules with "remind me the day

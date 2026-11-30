@@ -159,3 +159,41 @@ val MIGRATION_5_6: Migration = object : Migration(5, 6) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_merchant_rules_categoryId` ON `merchant_rules` (`categoryId`)")
     }
 }
+
+/** These tables already had an updatedAt column (the time of the last change): it is kept as it is. */
+private val TABLES_WITH_UPDATED_AT = setOf("transactions", "merchant_rules")
+
+/** A random version 4 UUID in text form, evaluated again for every row of an UPDATE. */
+private const val RANDOM_UUID_SQL =
+    "lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || " +
+        "substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', (random() & 3) + 1, 1) || " +
+        "substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6)))"
+
+/**
+ * Version 6 -> 7: sync metadata on every table that holds user data: `uuid` (permanent id on every device,
+ * unique), `updatedAt` (epoch millis of the last change; transactions and merchant_rules already had it),
+ * `deviceId` (device of the last change) and `deleted` (soft delete). Only ADD COLUMN plus a backfill, so
+ * all rows and all ids survive: existing rows get a random uuid, updatedAt = the time of the migration,
+ * deviceId = [LEGACY_DEVICE_ID] (replaced at the first launch) and deleted = 0. The unique indices are
+ * created after the backfill. The SQL must match what Room generates (see app/schemas/.../7.json): the
+ * entity columns have no default except deleted (DEFAULT 0); the temporary DEFAULTs of the other columns
+ * are not checked by Room because the entities declare none.
+ */
+val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        val now = System.currentTimeMillis()
+        for (table in SYNC_TABLES) {
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `uuid` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `deviceId` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `deleted` INTEGER NOT NULL DEFAULT 0")
+            val updatedAt = if (table in TABLES_WITH_UPDATED_AT) {
+                ""
+            } else {
+                db.execSQL("ALTER TABLE `$table` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0")
+                ", `updatedAt` = $now"
+            }
+            db.execSQL("UPDATE `$table` SET `uuid` = $RANDOM_UUID_SQL, `deviceId` = '$LEGACY_DEVICE_ID'$updatedAt")
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_${table}_uuid` ON `$table` (`uuid`)")
+        }
+    }
+}

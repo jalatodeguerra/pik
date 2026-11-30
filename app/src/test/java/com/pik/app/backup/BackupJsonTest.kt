@@ -15,7 +15,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
+import com.pik.app.domain.of
 
 class BackupJsonTest {
 
@@ -69,6 +70,18 @@ class BackupJsonTest {
         settings = BackupSettings(27, 250_000, 5_000, PayoffOrder.SMALLEST_BALANCE),
     )
 
+    /** The sync metadata is generated when an old file is read, so equality is checked without it. */
+    private fun BackupFile.withoutSync() = copy(
+        accounts = accounts.map { it.copy(uuid = "", updatedAt = 0, deviceId = "", deleted = false) },
+        categories = categories.map { it.copy(uuid = "", updatedAt = 0, deviceId = "", deleted = false) },
+        transactions = transactions.map { it.copy(uuid = "", deviceId = "", deleted = false) },
+        budgets = budgets.map { it.copy(uuid = "", updatedAt = 0, deviceId = "", deleted = false) },
+        debts = debts.map { it.copy(uuid = "", updatedAt = 0, deviceId = "", deleted = false) },
+        debtEntries = debtEntries.map { it.copy(uuid = "", updatedAt = 0, deviceId = "", deleted = false) },
+        recurringRules = recurringRules.map { it.copy(uuid = "", updatedAt = 0, deviceId = "", deleted = false) },
+        merchantRules = merchantRules.map { it.copy(uuid = "", deviceId = "", deleted = false) },
+    )
+
     private fun errorOf(text: String): BackupError {
         try {
             BackupJson.parse(text)
@@ -83,7 +96,7 @@ class BackupJsonTest {
     fun roundTripKeepsEverything() {
         val original = sample()
         val parsed = BackupJson.parse(BackupJson.serialize(original))
-        assertEquals(original, parsed)
+        assertEquals(original.withoutSync(), parsed.withoutSync())
     }
 
     @Test
@@ -92,7 +105,7 @@ class BackupJsonTest {
             categories = emptyList(), transactions = emptyList(), budgets = emptyList(),
             debts = emptyList(), debtEntries = emptyList(),
         )
-        assertEquals(original, BackupJson.parse(BackupJson.serialize(original)))
+        assertEquals(original.withoutSync(), BackupJson.parse(BackupJson.serialize(original)).withoutSync())
     }
 
     @Test
@@ -124,13 +137,13 @@ class BackupJsonTest {
         val text = BackupJson.serialize(without)
         assertTrue(!JSONObject(text).has("settings"))
         assertNull(BackupJson.parse(text).settings)
-        assertEquals(without, BackupJson.parse(text))
+        assertEquals(without.withoutSync(), BackupJson.parse(text).withoutSync())
     }
 
     @Test
     fun settingsWithoutExpectedIncomeRoundTrip() {
         val file = sample().copy(settings = BackupSettings(1, null, 0, PayoffOrder.HIGHEST_INTEREST))
-        assertEquals(file, BackupJson.parse(BackupJson.serialize(file)))
+        assertEquals(file.withoutSync(), BackupJson.parse(BackupJson.serialize(file)).withoutSync())
     }
 
     @Test
@@ -170,7 +183,7 @@ class BackupJsonTest {
         assertTrue(parsed.debts.isEmpty())
         assertTrue(parsed.debtEntries.isEmpty())
         assertNull(parsed.settings)
-        assertEquals(sample().budgets, parsed.budgets)
+        assertEquals(sample().budgets, parsed.withoutSync().budgets)
         assertTrue(parsed.transactions.all { it.debtId == null })
         assertEquals(sample().transactions.size, parsed.transactions.size)
     }
@@ -248,8 +261,8 @@ class BackupJsonTest {
         assertEquals(1, parsed.formatVersion)
         assertTrue(parsed.budgets.isEmpty())
         assertTrue(parsed.debts.isEmpty())
-        assertEquals(sample().accounts, parsed.accounts)
-        assertEquals(sample().transactions.map { it.copy(debtId = null) }, parsed.transactions)
+        assertEquals(sample().accounts, parsed.withoutSync().accounts)
+        assertEquals(sample().transactions.map { it.copy(debtId = null) }, parsed.withoutSync().transactions)
     }
 
     @Test
@@ -302,7 +315,7 @@ class BackupJsonTest {
 
     @Test
     fun rejectsUnsupportedVersion() {
-        val text = BackupJson.serialize(sample()).replace("\"formatVersion\": 4", "\"formatVersion\": 7")
+        val text = BackupJson.serialize(sample()).replace("\"formatVersion\": 4", "\"formatVersion\": 8")
         assertEquals(BackupError.UNSUPPORTED_VERSION, errorOf(text))
     }
 
@@ -382,7 +395,7 @@ class BackupJsonTest {
         assertTrue(!debt.has("type") && !debt.has("taegBasisPoints"))
         val parsed = BackupJson.parse(text)
         assertEquals(3, parsed.formatVersion)
-        assertEquals(v3.debts, parsed.debts)
+        assertEquals(v3.debts, parsed.withoutSync().debts)
         assertEquals(DebtType.OTHER, parsed.debts[0].type)
         assertNull(parsed.debts[0].taegBasisPoints)
         assertNull(parsed.debts[0].totalInstallments)
@@ -465,7 +478,7 @@ class BackupJsonTest {
     fun version5RoundTripKeepsRecurringRules() {
         val original = sample5()
         val parsed = BackupJson.parse(BackupJson.serialize(original))
-        assertEquals(original, parsed)
+        assertEquals(original.withoutSync(), parsed.withoutSync())
         assertEquals(3, parsed.recurringRules.size)
     }
 
@@ -513,7 +526,7 @@ class BackupJsonTest {
     @Test
     fun version5WithNoRulesRoundTrips() {
         val empty = sample5().copy(recurringRules = emptyList())
-        assertEquals(empty, BackupJson.parse(BackupJson.serialize(empty)))
+        assertEquals(empty.withoutSync(), BackupJson.parse(BackupJson.serialize(empty)).withoutSync())
     }
 
     @Test
@@ -565,7 +578,7 @@ class BackupJsonTest {
     @Test
     fun unsupportedFutureVersionStillRejected() {
         val root = JSONObject(BackupJson.serialize(sample5()))
-        root.put("formatVersion", 7)
+        root.put("formatVersion", 8)
         assertEquals(BackupError.UNSUPPORTED_VERSION, errorOf(root.toString()))
     }
 
@@ -585,15 +598,16 @@ class BackupJsonTest {
     )
 
     @Test
-    fun currentFormatVersionIsSix() {
-        assertEquals(6, BackupJson.FORMAT_VERSION)
+    fun formatVersionSixIsStillReadable() {
+        assertEquals(6, sample6().formatVersion)
+        assertTrue(BackupJson.FORMAT_VERSION >= 6)
     }
 
     @Test
     fun version6RoundTripKeepsRulesAndApps() {
         val original = sample6()
         val parsed = BackupJson.parse(BackupJson.serialize(original))
-        assertEquals(original, parsed)
+        assertEquals(original.withoutSync(), parsed.withoutSync())
         assertEquals(2, parsed.merchantRules.size)
         assertEquals(3, parsed.importApps.size)
     }
@@ -616,7 +630,7 @@ class BackupJsonTest {
     @Test
     fun version6WithoutRulesAndAppsRoundTrips() {
         val empty = sample6().copy(merchantRules = emptyList(), importApps = emptyList())
-        assertEquals(empty, BackupJson.parse(BackupJson.serialize(empty)))
+        assertEquals(empty.withoutSync(), BackupJson.parse(BackupJson.serialize(empty)).withoutSync())
     }
 
     @Test
@@ -691,5 +705,153 @@ class BackupJsonTest {
         val root = JSONObject(BackupJson.serialize(sample6()))
         root.getJSONArray("importApps").getJSONObject(0).put("source", "TELEGRAM")
         assertEquals(BackupError.INVALID_DATA, errorOf(root.toString()))
+    }
+
+    // ---- format version 7: sync metadata (uuid, updatedAt, deviceId, deleted) ----
+
+    /** sample6 with sync metadata on every record; one account and one transaction are tombstones. */
+    private fun sample7(): BackupFile {
+        val base = sample6()
+        fun id(kind: String, n: Int) = "00000000-0000-4000-8000-%s%011d".format(kind, n)
+        return base.copy(
+            formatVersion = 7,
+            accounts = base.accounts.mapIndexed { i, a ->
+                a.copy(uuid = id("a", i), updatedAt = 1_800_000_000_000L + i, deviceId = "dev-a", deleted = i == 1)
+            },
+            categories = base.categories.mapIndexed { i, c ->
+                c.copy(uuid = id("c", i), updatedAt = 1_800_000_000_100L + i, deviceId = "dev-b", deleted = false)
+            },
+            transactions = base.transactions.mapIndexed { i, t ->
+                t.copy(uuid = id("t", i), deviceId = "dev-a", deleted = i == 2)
+            },
+            budgets = base.budgets.mapIndexed { i, b ->
+                b.copy(uuid = id("b", i), updatedAt = 1_800_000_000_200L + i, deviceId = "dev-a", deleted = false)
+            },
+            debts = base.debts.mapIndexed { i, d ->
+                d.copy(uuid = id("d", i), updatedAt = 1_800_000_000_300L + i, deviceId = "dev-a", deleted = false)
+            },
+            debtEntries = base.debtEntries.mapIndexed { i, e ->
+                e.copy(uuid = id("e", i), updatedAt = 1_800_000_000_400L + i, deviceId = "dev-b", deleted = i == 0)
+            },
+            recurringRules = base.recurringRules.mapIndexed { i, r ->
+                r.copy(uuid = id("r", i), updatedAt = 1_800_000_000_500L + i, deviceId = "dev-a", deleted = false)
+            },
+            merchantRules = base.merchantRules.mapIndexed { i, m ->
+                m.copy(uuid = id("m", i), deviceId = "dev-a", deleted = i == 1)
+            },
+        )
+    }
+
+    @Test
+    fun currentFormatVersionIsSeven() {
+        assertEquals(7, BackupJson.FORMAT_VERSION)
+    }
+
+    @Test
+    fun version7RoundTripKeepsSyncMetadataAndTombstones() {
+        val original = sample7()
+        val parsed = BackupJson.parse(BackupJson.serialize(original))
+        assertEquals(original, parsed)
+        assertTrue(parsed.accounts[1].deleted)
+        assertTrue(parsed.transactions[2].deleted)
+        assertTrue(parsed.debtEntries[0].deleted)
+        assertTrue(parsed.merchantRules[1].deleted)
+        assertEquals("dev-b", parsed.categories[0].deviceId)
+    }
+
+    @Test
+    fun version7WritesTheMetadataOfEveryRecord() {
+        val root = JSONObject(BackupJson.serialize(sample7()))
+        assertEquals(7, root.getInt("formatVersion"))
+        for (key in listOf(
+            "accounts", "categories", "transactions", "budgets", "debts", "debtEntries", "recurringRules", "merchantRules",
+        )) {
+            val array = root.getJSONArray(key)
+            assertTrue("$key must not be empty", array.length() > 0)
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                assertTrue("$key[$i] uuid", o.getString("uuid").isNotBlank())
+                assertTrue("$key[$i] updatedAt", o.has("updatedAt"))
+                assertTrue("$key[$i] deviceId", o.getString("deviceId").isNotBlank())
+                assertTrue("$key[$i] deleted", o.has("deleted"))
+            }
+        }
+        assertTrue(root.getJSONArray("accounts").getJSONObject(1).getBoolean("deleted"))
+        assertTrue(!root.getJSONArray("accounts").getJSONObject(0).getBoolean("deleted"))
+    }
+
+    @Test
+    fun filesBeforeVersion7DoNotWriteTheMetadata() {
+        val root = JSONObject(BackupJson.serialize(sample6()))
+        val account = root.getJSONArray("accounts").getJSONObject(0)
+        assertTrue(!account.has("uuid") && !account.has("deviceId") && !account.has("deleted"))
+    }
+
+    @Test
+    fun version6FileGetsNewUuidsAndImportTimeAndNoTombstones() {
+        var counter = 0
+        val parsed = BackupJson.parse(
+            BackupJson.serialize(sample6()),
+            nowMillis = 1_900_000_000_000L,
+            newUuid = { "uuid-${counter++}" },
+        )
+        val all = parsed.accounts.map { it.uuid } + parsed.categories.map { it.uuid } +
+            parsed.transactions.map { it.uuid } + parsed.budgets.map { it.uuid } + parsed.debts.map { it.uuid } +
+            parsed.debtEntries.map { it.uuid } + parsed.recurringRules.map { it.uuid } +
+            parsed.merchantRules.map { it.uuid }
+        assertEquals(counter, all.size)
+        assertEquals(all.size, all.toSet().size)
+        assertTrue(parsed.accounts.all { it.updatedAt == 1_900_000_000_000L && it.deviceId == "local" && !it.deleted })
+        assertTrue(parsed.categories.all { it.updatedAt == 1_900_000_000_000L })
+        assertTrue(parsed.budgets.all { it.updatedAt == 1_900_000_000_000L })
+        assertTrue(parsed.debts.all { it.updatedAt == 1_900_000_000_000L })
+        assertTrue(parsed.debtEntries.all { it.updatedAt == 1_900_000_000_000L })
+        assertTrue(parsed.recurringRules.all { it.updatedAt == 1_900_000_000_000L })
+        assertTrue(parsed.transactions.all { it.deviceId == "local" && !it.deleted })
+        assertTrue(parsed.merchantRules.all { it.deviceId == "local" && !it.deleted })
+        // transactions and merchant rules keep the updatedAt they always had
+        assertEquals(sample6().transactions.map { it.updatedAt }, parsed.transactions.map { it.updatedAt })
+        assertEquals(sample6().merchantRules.map { it.updatedAt }, parsed.merchantRules.map { it.updatedAt })
+        // the data itself is untouched
+        assertEquals(sample6().withoutSync(), parsed.withoutSync())
+    }
+
+    @Test
+    fun everyOldVersionIsStillReadAndGetsDefaults() {
+        for (version in 1..6) {
+            val old = when {
+                version >= 6 -> sample6()
+                version == 5 -> sample5()
+                else -> sample().copy(
+                    formatVersion = version,
+                    budgets = if (version >= 2) sample().budgets else emptyList(),
+                    debts = if (version >= 3) sample().debts.map { if (version >= 4) it else it.copy(type = DebtType.OTHER, taegBasisPoints = null, totalInstallments = null, installmentsPaidBefore = null) } else emptyList(),
+                    debtEntries = if (version >= 3) sample().debtEntries else emptyList(),
+                    transactions = if (version >= 3) sample().transactions else sample().transactions.map { it.copy(debtId = null) },
+                    settings = if (version >= 3) sample().settings else null,
+                )
+            }.copy(formatVersion = version)
+            val parsed = BackupJson.parse(BackupJson.serialize(old))
+            assertEquals(version, parsed.formatVersion)
+            assertTrue("version $version accounts", parsed.accounts.all { it.uuid.isNotBlank() && !it.deleted })
+            assertEquals(parsed.accounts.size, parsed.accounts.map { it.uuid }.toSet().size)
+            assertTrue("version $version transactions", parsed.transactions.all { it.uuid.isNotBlank() })
+        }
+    }
+
+    @Test
+    fun version7RejectsMissingOrDuplicateUuidAndMissingDeviceId() {
+        val noUuid = JSONObject(BackupJson.serialize(sample7()))
+        noUuid.getJSONArray("accounts").getJSONObject(0).remove("uuid")
+        assertEquals(BackupError.INVALID_DATA, errorOf(noUuid.toString()))
+
+        val duplicate = JSONObject(BackupJson.serialize(sample7()))
+        val first = duplicate.getJSONArray("transactions").getJSONObject(0).getString("uuid")
+        duplicate.getJSONArray("transactions").getJSONObject(1).put("uuid", first)
+        assertEquals(BackupError.INVALID_DATA, errorOf(duplicate.toString()))
+
+        val noDevice = JSONObject(BackupJson.serialize(sample7()))
+        noDevice.getJSONArray("categories").getJSONObject(0).put("deviceId", "")
+        assertEquals(BackupError.INVALID_DATA, errorOf(noDevice.toString()))
     }
 }

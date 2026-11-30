@@ -1,7 +1,8 @@
 package com.pik.app.domain.importing
 
-import java.time.DateTimeException
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
+import com.pik.app.domain.plusDays
+import com.pik.app.domain.of
 
 enum class StatementFormat { REVOLUT, PAYPAL, GENERIC }
 
@@ -231,7 +232,7 @@ object StatementParser {
                 val serial = it.groupValues[1].toLong()
                 if (serial in MIN_SERIAL..MAX_SERIAL) return LocalDate.of(1899, 12, 30).plusDays(serial)
             }
-        } catch (e: DateTimeException) {
+        } catch (e: IllegalArgumentException) {
             return null
         }
         return null

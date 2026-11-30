@@ -78,8 +78,10 @@ import com.pik.app.ui.components.SectionTitle
 import com.pik.app.ui.components.pikTextFieldColors
 import com.pik.app.ui.theme.PikColors
 import com.pik.app.ui.theme.PikNumberStyles
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 import java.util.Locale
+import com.pik.app.domain.ofEpochDay
+import com.pik.app.domain.now
 
 private const val MAX_NAME_LENGTH = 40
 
@@ -310,6 +312,8 @@ fun SettingsScreen(
                 }
 
                 ImportSettingsSection(snackbarHostState = snackbarHostState, onOpenInbox = onOpenInbox)
+
+                SyncSettingsSection(snackbarHostState = snackbarHostState)
 
                 SectionTitle(stringResource(R.string.settings_language))
                 PikCard(modifier = Modifier.fillMaxWidth()) {

@@ -12,7 +12,9 @@ import com.pik.app.domain.importing.ImportDirection
 import com.pik.app.domain.importing.ImportSource
 import com.pik.app.domain.importing.ImportStatus
 import com.pik.app.domain.importing.ImportSuggestion
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
+import com.pik.app.domain.toEpochDay
+import com.pik.app.domain.ofEpochDay
 
 class Converters {
     @TypeConverter

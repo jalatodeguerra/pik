@@ -16,18 +16,39 @@ import com.pik.app.domain.importing.ImportAppConfig
 import com.pik.app.domain.importing.ImportSource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
 // File: files/datastore/pik_prefs.preferences_pb (included in the backup rules).
 private val Context.pikDataStore: DataStore<Preferences> by preferencesDataStore(name = "pik_prefs")
 
+// File: files/datastore/pik_device.preferences_pb. Device specific, so it is excluded from the backup rules
+// (res/xml/backup_rules.xml and data_extraction_rules.xml): a restored copy must not share the id.
+private val Context.deviceDataStore: DataStore<Preferences> by preferencesDataStore(name = "pik_device")
+
 @Singleton
 class PikPreferences @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
     private val store: DataStore<Preferences> get() = context.pikDataStore
+
+    /**
+     * Random id of this installation, generated on first use and then never changed. Written into every
+     * record this device changes (deviceId) so that sync knows where a change came from. It lives in its own
+     * DataStore file that is not backed up, and it is not part of the Pik backup file.
+     */
+    suspend fun deviceId(): String {
+        context.deviceDataStore.data.first()[KEY_DEVICE_ID]?.let { return it }
+        var id = ""
+        // edit() is serialized, so two callers racing here still end up with one id.
+        context.deviceDataStore.edit { prefs ->
+            id = prefs[KEY_DEVICE_ID] ?: UUID.randomUUID().toString().also { prefs[KEY_DEVICE_ID] = it }
+        }
+        return id
+    }
 
     val onboardingComplete: Flow<Boolean> = store.data.map { it[KEY_ONBOARDING_COMPLETE] ?: false }
 
@@ -142,6 +163,7 @@ class PikPreferences @Inject constructor(
     }
 
     private companion object {
+        val KEY_DEVICE_ID = stringPreferencesKey("deviceId")
         val KEY_ONBOARDING_COMPLETE = booleanPreferencesKey("onboardingComplete")
         val KEY_LAST_USED_ACCOUNT_ID = longPreferencesKey("lastUsedAccountId")
         val KEY_LAST_BACKUP_EPOCH_DAY = longPreferencesKey("lastBackupEpochDay")

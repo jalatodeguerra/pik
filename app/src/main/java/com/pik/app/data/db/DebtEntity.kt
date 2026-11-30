@@ -2,8 +2,10 @@ package com.pik.app.data.db
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.pik.app.domain.DebtType
+import java.util.UUID
 
 /**
  * A debt. What you owe is calculated, never stored:
@@ -24,7 +26,7 @@ import com.pik.app.domain.DebtType
  * transactions.debtId has no foreign key (that would need a table rebuild), so DebtRepository
  * refuses to delete a debt that has payments: archive it instead.
  */
-@Entity(tableName = "debts")
+@Entity(tableName = "debts", indices = [Index(value = ["uuid"], unique = true)])
 data class DebtEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
@@ -41,4 +43,12 @@ data class DebtEntity(
     @ColumnInfo(defaultValue = "'OTHER'") val type: DebtType = DebtType.OTHER,
     val totalInstallments: Int? = null,
     val installmentsPaidBefore: Int? = null,
+    /** Permanent id of the record on every device (sync). Local keys and foreign keys stay the Long ids. */
+    val uuid: String = UUID.randomUUID().toString(),
+    /** Epoch millis of the last local change. Stamped by the repositories. */
+    val updatedAt: Long = 0L,
+    /** Id of the device that made the last change (see PikPreferences.deviceId). */
+    val deviceId: String = "",
+    /** Soft delete (tombstone): the row stays so that the deletion can be synced. */
+    @ColumnInfo(defaultValue = "0") val deleted: Boolean = false,
 )

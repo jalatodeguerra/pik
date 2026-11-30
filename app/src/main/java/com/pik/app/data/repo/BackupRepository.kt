@@ -37,7 +37,10 @@ import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Reads the whole database into a [BackupFile] and replaces it from one. */
+/**
+ * Reads the whole database into a [BackupFile] and replaces it from one. The file holds the tombstones (soft
+ * deleted rows) too, so a restore brings back exactly what was backed up.
+ */
 @Singleton
 class BackupRepository @Inject constructor(
     private val db: PikDatabase,
@@ -50,6 +53,7 @@ class BackupRepository @Inject constructor(
     private val importDao: ImportDao,
     private val merchantRuleDao: MerchantRuleDao,
     private val prefs: PikPreferences,
+    private val legacyDeviceIdClaimer: LegacyDeviceIdClaimer,
 ) {
     /** Consistent snapshot of every row, serialized as the backup JSON text. */
     suspend fun export(appVersion: String): String {
@@ -65,14 +69,14 @@ class BackupRepository @Inject constructor(
                 formatVersion = BackupJson.FORMAT_VERSION,
                 appVersion = appVersion,
                 exportedAt = Instant.now().toString(),
-                accounts = accountDao.getAll().map { it.toBackup() },
-                categories = categoryDao.getAll().map { it.toBackup() },
-                transactions = transactionDao.getAll().map { it.toBackup() },
-                budgets = budgetDao.getAll().map { it.toBackup() },
-                debts = debtDao.getAll().map { it.toBackup() },
-                debtEntries = debtDao.getAllEntries().map { it.toBackup() },
-                recurringRules = recurringDao.getAll().map { it.toBackup() },
-                merchantRules = merchantRuleDao.getAll().map { it.toBackup() },
+                accounts = accountDao.getAllWithDeleted().map { it.toBackup() },
+                categories = categoryDao.getAllWithDeleted().map { it.toBackup() },
+                transactions = transactionDao.getAllWithDeleted().map { it.toBackup() },
+                budgets = budgetDao.getAllWithDeleted().map { it.toBackup() },
+                debts = debtDao.getAllWithDeleted().map { it.toBackup() },
+                debtEntries = debtDao.getAllEntriesWithDeleted().map { it.toBackup() },
+                recurringRules = recurringDao.getAllWithDeleted().map { it.toBackup() },
+                merchantRules = merchantRuleDao.getAllWithDeleted().map { it.toBackup() },
                 importApps = importApps,
                 settings = settings,
             )
@@ -81,7 +85,8 @@ class BackupRepository @Inject constructor(
     }
 
     /**
-     * Deletes everything and inserts the backup rows with their original ids, all in one Room
+     * Deletes everything (a real delete: this replaces the database, it is not a user deletion) and inserts the
+     * backup rows, tombstones included, with their original ids, all in one Room
      * transaction: if anything fails, nothing changes. The file must already be validated.
      * The settings of the file (when it has them) are written to DataStore afterwards.
      */
@@ -108,6 +113,8 @@ class BackupRepository @Inject constructor(
             recurringDao.insertAll(file.recurringRules.map { it.toEntity() })
             merchantRuleDao.insertAll(file.merchantRules.map { it.toEntity() })
         }
+        // Rows from an old backup file carry the placeholder device id: they now belong to this device.
+        legacyDeviceIdClaimer.claim()
         // Account ids are replaced by the restore, so the old app settings are always replaced (older files: none).
         prefs.restoreImportApps(file.importApps.map { ImportAppConfig(it.packageName, it.source, it.accountId) })
         file.settings?.let {
@@ -116,37 +123,47 @@ class BackupRepository @Inject constructor(
     }
 }
 
-private fun AccountEntity.toBackup() =
-    BackupAccount(id, name, type, startingBalanceCents, archived, sortOrder, createdAt)
+private fun AccountEntity.toBackup() = BackupAccount(
+    id, name, type, startingBalanceCents, archived, sortOrder, createdAt, uuid, updatedAt, deviceId, deleted,
+)
 
-private fun CategoryEntity.toBackup() =
-    BackupCategory(id, name, kind, colorKey, iconKey, archived, sortOrder)
+private fun CategoryEntity.toBackup() = BackupCategory(
+    id, name, kind, colorKey, iconKey, archived, sortOrder, uuid, updatedAt, deviceId, deleted,
+)
 
 private fun TransactionEntity.toBackup() = BackupTransaction(
     id, type, amountCents, date, accountId, toAccountId, categoryId, note, debtId, recurringId,
-    createdAt, updatedAt,
+    createdAt, updatedAt, uuid, deviceId, deleted,
 )
 
-private fun MerchantRuleEntity.toBackup() = BackupMerchantRule(merchantKey, categoryId, updatedAt)
+private fun MerchantRuleEntity.toBackup() =
+    BackupMerchantRule(merchantKey, categoryId, updatedAt, uuid, deviceId, deleted)
 
-private fun BackupMerchantRule.toEntity() = MerchantRuleEntity(merchantKey, categoryId, updatedAt)
+private fun BackupMerchantRule.toEntity() =
+    MerchantRuleEntity(merchantKey, categoryId, updatedAt, uuid = uuid, deviceId = deviceId, deleted = deleted)
 
-private fun BudgetEntity.toBackup() = BackupBudget(id, categoryId, limitCents, startPeriod, createdAt)
+private fun BudgetEntity.toBackup() = BackupBudget(
+    id, categoryId, limitCents, startPeriod, createdAt, uuid, updatedAt, deviceId, deleted,
+)
 
 private fun DebtEntity.toBackup() = BackupDebt(
     id = id, name = name, startingBalanceCents = startingBalanceCents, originalAmountCents = originalAmountCents,
     aprBasisPoints = aprBasisPoints, minPaymentCents = minPaymentCents, dueDay = dueDay, archived = archived,
     sortOrder = sortOrder, createdAt = createdAt, taegBasisPoints = taegBasisPoints, type = type,
     totalInstallments = totalInstallments, installmentsPaidBefore = installmentsPaidBefore,
+    uuid = uuid, updatedAt = updatedAt, deviceId = deviceId, deleted = deleted,
 )
 
-private fun DebtEntryEntity.toBackup() = BackupDebtEntry(id, debtId, type, amountCents, date, note, createdAt)
+private fun DebtEntryEntity.toBackup() = BackupDebtEntry(
+    id, debtId, type, amountCents, date, note, createdAt, uuid, updatedAt, deviceId, deleted,
+)
 
 private fun BackupDebt.toEntity() = DebtEntity(
     id = id, name = name, startingBalanceCents = startingBalanceCents, originalAmountCents = originalAmountCents,
     aprBasisPoints = aprBasisPoints, minPaymentCents = minPaymentCents, dueDay = dueDay, archived = archived,
     sortOrder = sortOrder, createdAt = createdAt, taegBasisPoints = taegBasisPoints, type = type,
     totalInstallments = totalInstallments, installmentsPaidBefore = installmentsPaidBefore,
+    uuid = uuid, updatedAt = updatedAt, deviceId = deviceId, deleted = deleted,
 )
 
 private fun RecurringRuleEntity.toBackup() = BackupRecurringRule(
@@ -155,6 +172,7 @@ private fun RecurringRuleEntity.toBackup() = BackupRecurringRule(
     intervalCount = intervalCount, intervalUnit = intervalUnit, dayOfMonth = dayOfMonth, endDate = endDate,
     maxOccurrences = maxOccurrences, occurrencesDone = occurrencesDone, nextDueDate = nextDueDate,
     remindDayBefore = remindDayBefore, active = active, createdAt = createdAt,
+    uuid = uuid, updatedAt = updatedAt, deviceId = deviceId, deleted = deleted,
 )
 
 private fun BackupRecurringRule.toEntity() = RecurringRuleEntity(
@@ -163,17 +181,29 @@ private fun BackupRecurringRule.toEntity() = RecurringRuleEntity(
     intervalCount = intervalCount, intervalUnit = intervalUnit, dayOfMonth = dayOfMonth, endDate = endDate,
     maxOccurrences = maxOccurrences, occurrencesDone = occurrencesDone, nextDueDate = nextDueDate,
     remindDayBefore = remindDayBefore, active = active, createdAt = createdAt,
+    uuid = uuid, updatedAt = updatedAt, deviceId = deviceId, deleted = deleted,
 )
 
-private fun BackupDebtEntry.toEntity() = DebtEntryEntity(id, debtId, type, amountCents, date, note, createdAt)
+private fun BackupDebtEntry.toEntity() = DebtEntryEntity(
+    id = id, debtId = debtId, type = type, amountCents = amountCents, date = date, note = note,
+    createdAt = createdAt, uuid = uuid, updatedAt = updatedAt, deviceId = deviceId, deleted = deleted,
+)
 
-private fun BackupBudget.toEntity() = BudgetEntity(id, categoryId, limitCents, startPeriod, createdAt)
+private fun BackupBudget.toEntity() = BudgetEntity(
+    id = id, categoryId = categoryId, limitCents = limitCents, startPeriod = startPeriod, createdAt = createdAt,
+    uuid = uuid, updatedAt = updatedAt, deviceId = deviceId, deleted = deleted,
+)
 
-private fun BackupAccount.toEntity() =
-    AccountEntity(id, name, type, startingBalanceCents, archived, sortOrder, createdAt)
+private fun BackupAccount.toEntity() = AccountEntity(
+    id = id, name = name, type = type, startingBalanceCents = startingBalanceCents, archived = archived,
+    sortOrder = sortOrder, createdAt = createdAt, uuid = uuid, updatedAt = updatedAt, deviceId = deviceId,
+    deleted = deleted,
+)
 
-private fun BackupCategory.toEntity() =
-    CategoryEntity(id, name, kind, colorKey, iconKey, archived, sortOrder)
+private fun BackupCategory.toEntity() = CategoryEntity(
+    id = id, name = name, kind = kind, colorKey = colorKey, iconKey = iconKey, archived = archived,
+    sortOrder = sortOrder, uuid = uuid, updatedAt = updatedAt, deviceId = deviceId, deleted = deleted,
+)
 
 private fun BackupTransaction.toEntity() = TransactionEntity(
     id = id,
@@ -188,4 +218,7 @@ private fun BackupTransaction.toEntity() = TransactionEntity(
     recurringId = recurringId,
     createdAt = createdAt,
     updatedAt = updatedAt,
+    uuid = uuid,
+    deviceId = deviceId,
+    deleted = deleted,
 )

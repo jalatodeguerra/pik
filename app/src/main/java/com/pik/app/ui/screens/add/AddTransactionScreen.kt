@@ -72,7 +72,8 @@ import com.pik.app.ui.components.pikTextFieldColors
 import com.pik.app.ui.theme.CategoryStyle
 import com.pik.app.ui.theme.PikColors
 import com.pik.app.ui.theme.PikNumberStyles
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
+import com.pik.app.domain.now
 
 private const val MAX_NOTE_LENGTH = 120
 

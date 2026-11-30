@@ -38,7 +38,8 @@ import com.pik.app.ui.components.IconCircle
 import com.pik.app.ui.components.PikCard
 import com.pik.app.ui.theme.PikColors
 import com.pik.app.ui.theme.PikNumberStyles
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
+import com.pik.app.domain.plusDays
 
 /** One occurrence that waits for the user, with what the lists need to show it. */
 data class DueItemUi(

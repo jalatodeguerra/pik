@@ -1,11 +1,13 @@
 package com.pik.app.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.pik.app.domain.TransactionType
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
+import java.util.UUID
 
 /**
  * amountCents is positive for EXPENSE / INCOME / TRANSFER.
@@ -39,6 +41,7 @@ import java.time.LocalDate
         Index("accountId"),
         Index("toAccountId"),
         Index("categoryId"),
+        Index(value = ["uuid"], unique = true),
     ],
 )
 data class TransactionEntity(
@@ -59,4 +62,10 @@ data class TransactionEntity(
     val recurringId: Long? = null,
     val createdAt: Long,
     val updatedAt: Long,
+    /** Permanent id of the record on every device (sync). Local keys and foreign keys stay the Long ids. */
+    val uuid: String = UUID.randomUUID().toString(),
+    /** Id of the device that made the last change (see PikPreferences.deviceId). */
+    val deviceId: String = "",
+    /** Soft delete (tombstone): the row stays so that the deletion can be synced. */
+    @ColumnInfo(defaultValue = "0") val deleted: Boolean = false,
 )

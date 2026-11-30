@@ -1,8 +1,8 @@
 package com.pik.app.domain.importing
 
 import com.pik.app.domain.TransactionType
-import java.time.LocalDate
-import java.time.temporal.ChronoUnit
+import com.pik.app.domain.daysBetween
+import kotlinx.datetime.LocalDate
 import kotlin.math.abs
 
 /** An account as the matcher sees it. [isBank] is true for the "Bank" account type. */
@@ -164,7 +164,7 @@ object ImportMatcher {
         return defaultSuggestion(item.direction) to null
     }
 
-    private fun near(a: LocalDate, b: LocalDate): Boolean = abs(ChronoUnit.DAYS.between(a, b)) <= DATE_TOLERANCE_DAYS
+    private fun near(a: LocalDate, b: LocalDate): Boolean = abs(a.daysBetween(b)) <= DATE_TOLERANCE_DAYS
 
     /** The existing transaction on the same account, amount, direction and (nearly) day, not yet used. */
     private fun findTransaction(item: ItemRef, ctx: MatchContext, claimed: Set<Long>): TxRef? {
@@ -172,7 +172,7 @@ object ImportMatcher {
         return ctx.transactions
             .filter { it.id !in ctx.linkedTransactionIds && it.id !in claimed }
             .filter { near(it.date, item.date) && sameMoney(it, item, account) }
-            .minByOrNull { abs(ChronoUnit.DAYS.between(it.date, item.date)) }
+            .minByOrNull { abs(it.date.daysBetween(item.date)) }
     }
 
     private fun sameMoney(tx: TxRef, item: ItemRef, account: Long): Boolean {

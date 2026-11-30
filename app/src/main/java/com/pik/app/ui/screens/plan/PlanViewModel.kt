@@ -26,8 +26,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 import javax.inject.Inject
+import com.pik.app.domain.now
 
 /** A category with a budget. Name/icon come from the category table (archived ones included). */
 data class PlanBudgetLine(

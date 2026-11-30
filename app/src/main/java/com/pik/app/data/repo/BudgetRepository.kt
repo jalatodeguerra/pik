@@ -15,6 +15,7 @@ import javax.inject.Singleton
 class BudgetRepository @Inject constructor(
     private val db: PikDatabase,
     private val dao: BudgetDao,
+    private val stamp: SyncStamp,
 ) {
     /** Every budget row (all categories, all start periods). */
     fun observeBudgets(): Flow<List<BudgetFact>> =
@@ -33,20 +34,22 @@ class BudgetRepository @Inject constructor(
                 dao.getAll().map { BudgetFact(it.categoryId, it.limitCents, it.startPeriod) },
                 periodKey,
             )
-            val now = System.currentTimeMillis()
+            val s = stamp.now()
             for ((categoryId, rawLimit) in limits) {
                 val limit = rawLimit.coerceAtLeast(0L)
                 if (limit == (inForce[categoryId] ?: 0L)) continue
                 val existing = dao.find(categoryId, periodKey)
                 if (existing != null) {
-                    dao.update(existing.copy(limitCents = limit))
+                    dao.update(existing.copy(limitCents = limit, updatedAt = s.at, deviceId = s.deviceId))
                 } else {
                     dao.insert(
                         BudgetEntity(
                             categoryId = categoryId,
                             limitCents = limit,
                             startPeriod = periodKey,
-                            createdAt = now,
+                            createdAt = s.at,
+                            updatedAt = s.at,
+                            deviceId = s.deviceId,
                         ),
                     )
                 }

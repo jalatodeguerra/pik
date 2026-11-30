@@ -49,7 +49,7 @@ class StatementFileTest {
         }
         val parsed = parse(out.toByteArray()) as FileParseOutcome.Parsed
         val row = parsed.result.rows.single()
-        assertEquals(java.time.LocalDate.of(2026, 11, 3), row.date)
+        assertEquals(kotlinx.datetime.LocalDate(2026, 11, 3), row.date)
         assertEquals(1250L, row.amountCents)
         assertEquals(ImportDirection.OUT, row.direction)
     }

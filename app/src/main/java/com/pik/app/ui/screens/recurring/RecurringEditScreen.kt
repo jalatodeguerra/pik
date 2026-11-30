@@ -62,7 +62,9 @@ import com.pik.app.ui.components.PikPrimaryButton
 import com.pik.app.ui.components.PikSwitchRow
 import com.pik.app.ui.components.pikTextFieldColors
 import com.pik.app.ui.theme.PikColors
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
+import com.pik.app.domain.plusYears
+import com.pik.app.domain.now
 
 private const val MAX_NAME_LENGTH = 40
 private const val MAX_NOTE_LENGTH = 120

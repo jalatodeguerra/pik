@@ -3,4 +3,10 @@
 <full-backup-content>
     <include domain="database" path="." />
     <include domain="file" path="datastore/" />
+    <!-- The device id is per installation: a restored copy must get its own. -->
+    <exclude domain="file" path="datastore/pik_device.preferences_pb" />
+    <exclude domain="file" path="datastore/pik_device.preferences_pb.tmp" />
+    <!-- The sync key is wrapped by this phone's Keystore and the progress belongs to this device id. -->
+    <exclude domain="file" path="datastore/pik_sync.preferences_pb" />
+    <exclude domain="file" path="datastore/pik_sync.preferences_pb.tmp" />
 </full-backup-content>

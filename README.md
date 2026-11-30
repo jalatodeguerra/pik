@@ -1,7 +1,8 @@
 # Pik
 
 Pik is an offline Android app for tracking your spending and paying off debt.
-Everything stays on your phone. There is no account, no server and no internet permission.
+Everything stays on your phone unless you turn on **Sync with Google Drive** (version 0.9.0, see "Sync"), the only thing that
+uses the internet. There is no Pik account and no Pik server.
 
 Milestone 2 completed "track spending": first-run setup, accounts (cash and bank), adding /
 editing expenses, income and transfers, an activity list by month with search and filters, a home
@@ -93,7 +94,7 @@ ALTER TABLE `debts` ADD COLUMN `installmentsPaidBefore` INTEGER
   instalment; smaller payments still lower the balance but are not counted as a rata. Left = total - paid
   (never below 0). The end month is the current month + left - 1 when this month's rata is already paid,
   otherwise the current month + left. The list and the detail page show "Instalment 18 of 60 · 42 left ·
-  ends March 2030" and a progress bar by instalments (`domain/Installments.kt`, unit tested).
+  ends March 2030" and a progress bar by instalments (`shared/src/commonMain/kotlin/com/pik/app/domain/Installments.kt`, unit tested).
 
 ### Balance rules
 
@@ -118,7 +119,7 @@ delete it, tapping a payment opens it for editing or deleting.
 
 ### Payoff simulation
 
-`PayoffSimulator` in `domain/PayoffSimulator.kt` is pure Kotlin. The first simulated month is the
+`PayoffSimulator` in `shared/src/commonMain/kotlin/com/pik/app/domain/PayoffSimulator.kt` is pure Kotlin. The first simulated month is the
 current month. Each month:
 
 1. interest is added to every open debt: `balance x TAN / 12`, rounded half up to the cent;
@@ -140,7 +141,7 @@ to 500 euros in 5 euro steps (higher if the saved value is higher).
 
 ## Payday month (period)
 
-`domain/Period.kt` is pure Kotlin. Given a date and the start day (1-28) it returns the period
+`shared/src/commonMain/kotlin/com/pik/app/domain/Period.kt` is pure Kotlin. Given a date and the start day (1-28) it returns the period
 `[start, endInclusive]`: with start day 27, 11 Nov 2026 is in 27 Oct - 26 Nov and 27 Nov starts
 27 Nov - 26 Dec. The label is the month name ("November") when the start day is 1, otherwise
 "27 Oct - 26 Nov". The period key is the calendar month of its start ("2026-10" for 27 Oct - 26 Nov).
@@ -173,7 +174,7 @@ foreign key to `categories` with ON DELETE CASCADE), `limitCents`, `startPeriod`
 
 ## Safe to spend
 
-One definition, `domain/SafeToSpend.kt`, used by Home and Plan:
+One definition, `shared/src/commonMain/kotlin/com/pik/app/domain/SafeToSpend.kt`, used by Home and Plan:
 
 ```
 plannedIncome = max(expected monthly income setting, income received this period + incomeStillDue)
@@ -190,7 +191,7 @@ planned income is the income received. Only the current period shows safe to spe
 
 ### debtPaymentsDue
 
-`DebtPaymentsDue` in `domain/SafeToSpend.kt` (unit tested). For every non-archived debt with
+`DebtPaymentsDue` in `shared/src/commonMain/kotlin/com/pik/app/domain/SafeToSpend.kt` (unit tested). For every non-archived debt with
 `remaining > 0` and the debt payments already logged to it in the current period (`paid`):
 
 ```
@@ -240,7 +241,7 @@ CREATE TABLE IF NOT EXISTS `recurring_rules` (`id` INTEGER PRIMARY KEY AUTOINCRE
 
 ### Dates: `RecurrenceCalculator`
 
-`domain/RecurrenceCalculator.kt` is pure Kotlin (unit tested: 31st, leap years, every 2 weeks, quarterly,
+`shared/src/commonMain/kotlin/com/pik/app/domain/RecurrenceCalculator.kt` is pure Kotlin (unit tested: 31st, leap years, every 2 weeks, quarterly,
 end by date and by count). Occurrence number *n* of a series is computed from the start and *n*, never from
 the previous date, so a clamped day does not drift: day 31 gives 31 Jan, 28 Feb, 31 Mar, 30 Apr, 31 May ...
 In a month that is too short the last day is used (28 or 29 Feb for 29, 30 and 31). A yearly 29 Feb is 28 Feb
@@ -325,7 +326,7 @@ opens the Recurring screen.
 
 Home has a **Spending** card (what you spent so far in the period, with a small line of how it built up day by
 day) and a **More** card with rows for Insights and Recurring. Both open the Insights screen. All the maths is in
-the pure `domain/InsightsCalculator.kt` (unit tested); the charts are drawn with Compose `Canvas` (no chart
+the pure `shared/src/commonMain/kotlin/com/pik/app/domain/InsightsCalculator.kt` (unit tested); the charts are drawn with Compose `Canvas` (no chart
 library) in `ui/screens/insights/InsightsCharts.kt`.
 
 - Everything uses **payday periods** (`Period`, the "Month starts on" setting), not calendar months. Only income
@@ -379,7 +380,7 @@ has no screen lock or biometric (`BiometricManager.canAuthenticate` is not `SUCC
 
 Settings -> Backup -> **Export CSV** saves every transaction for a spreadsheet (Excel, Google Sheets) with the file
 picker (`pik-transactions-YYYY-MM-DD.csv`). It is **not a backup**: only the JSON backup restores. Format
-(`domain/CsvExport.kt`, unit tested):
+(`shared/src/commonMain/kotlin/com/pik/app/domain/CsvExport.kt`, unit tested):
 
 - UTF-8 with a byte order mark (written first as U+FEFF, so Excel shows accents and the euro sign correctly),
   fields separated by **semicolons** (Italian Excel), lines end with CRLF.
@@ -389,6 +390,78 @@ picker (`pik-transactions-YYYY-MM-DD.csv`). It is **not a backup**: only the JSO
   transfer is the plain amount, an adjustment keeps its sign.
 - Fields with a semicolon, quote or line break are quoted (quotes doubled). Text starting with `=`, `+`, `-` or
   `@` gets a leading apostrophe so a spreadsheet never runs it as a formula.
+
+## Sync with Google Drive
+
+Settings -> **Sync with Google Drive** keeps the data of several devices in step (milestone 3 of the web app plan; the
+read-only web app is described in "Web app"). It is off until you turn it on.
+
+- **Where**: the hidden `appDataFolder` of your own Google Drive (scope `drive.appdata`): only Pik can see those files,
+  they do not show in the Drive app and do not use any server of ours.
+- **Encrypted**: everything except one small header is encrypted on the phone with a key from your passphrase
+  (PBKDF2-HMAC-SHA256, 600000 rounds, AES-256-GCM). Google cannot read it. **A forgotten passphrase cannot be
+  recovered.** The passphrase is never stored; the derived key is kept on the phone wrapped by an Android Keystore key.
+- **Turning on**: "Turn on" asks Google for access (Google Identity Services, no client id in the code: the Android
+  OAuth client is matched by package `com.pik.app` and the signing SHA-1), then asks for a new passphrase (twice) or,
+  when Drive already holds Pik data, the existing one. **Turn off** stops syncing here and deletes the key (Drive data
+  stays). **Delete synced data from Drive** removes every sync file after a confirmation.
+- **When it syncs**: when the app opens, about 10 seconds after a change, every 6 hours (with a network), and with
+  "Sync now". If Google needs the user again the status says "Google needs you to sign in again".
+- **How conflicts are resolved**: per record, the newest change wins (`updatedAt`; a tie goes to the larger device id).
+  Deleted records are kept as tombstones. A record that points to a deleted record brings it back.
+- **Duplicates**: the same account (type and name) or category (kind and name) created on two installs is merged
+  after every sync: the one with the smallest id stays, the other is retired and its transactions, budgets, rules
+  move to it (0.9.2). Default categories have fixed ids, so a reinstall no longer duplicates them.
+- **Not synced**: app settings (month start day, reminder hour, lock...), the backup file and the import app list.
+
+The file format, the merge rule and the sync steps are specified in [docs/sync-format.md](docs/sync-format.md); the
+code is in `shared/.../sync` (format, merge, engine, crypto, unit tested on the JVM) and `app/.../sync` (Room, Drive
+over plain HTTPS, Keystore, WorkManager). **Google setup (once)**: in Google Cloud create an OAuth client of type
+Android for package `com.pik.app` with the SHA-1 of the signing key (the debug key is `app/pik-debug.keystore`; add
+the release key's SHA-1 too), enable the Drive API and add the `drive.appdata` scope to the consent screen.
+
+## Web app
+
+A browser version of Pik that shows what the phone syncs to Google Drive: **https://jalatodeguerra.github.io/pik/**.
+It also edits: add, edit and delete expenses, income and transfers (amount typed or keypad, date, account, category,
+note), debts with payments and interest entries, budgets, recurring rules (confirm or skip due ones) and the import
+inbox (add or dismiss). Keys: **N** new transaction, **Enter** save, **Esc** cancel.
+
+- **How edits reach the phone**: each save pulls first, writes the records with a new uuid (or the same uuid and a newer
+  `updatedAt`; deletes are tombstones, with the phone's cascades) and uploads one encrypted change file
+  `chg_<webDeviceId>_<seq>.bin` to the Drive appDataFolder. The web device id is a random UUID kept in localStorage; the
+  next seq is 1 + the highest own one found on Drive (or in the snapshot). The web app never writes `snapshot.bin`, never
+  deletes or compacts files and never touches `pik-sync.json`; the phone compacts as usual. A banner shows saving,
+  saved or failed (Retry); unsaved edits stay in memory and the browser warns when the tab is closed.
+  Shared editing logic: `shared/.../sync/RecordEditor.kt`, `ChangePusher.kt` (tests in `RecordEditorTest`, `WebEditingTest`).
+
+- **Sign in**: "Sign in with Google" (Google Identity Services, scope `drive.appdata`, client id in
+  `web/.../Session.kt`). The access token stays in memory.
+- **Passphrase**: asked every time the page is opened. It is never stored; neither is the derived key. The key is
+  derived with WebCrypto PBKDF2 (600000 rounds, takes a few seconds), then every file is decrypted (AES-GCM) and
+  unzipped in the browser. Nothing is written to localStorage or IndexedDB except four non-secret settings (below).
+- **Screens**: Home (balances, you have / you owe, safe to spend, due soon, recent), Activity (month navigation, search,
+  filters), Plan (period navigation, budgets), Debts (balances, "rata N of M", payoff order, what-if slider), Insights.
+  A left sidebar on a PC, a top bar on a narrow window. Same dark theme, colours and fonts (Outfit, Inter) as the phone,
+  Italian or English following the browser language, amounts as `1.234,56 €`. **Refresh** pulls again (only changed
+  files), the sidebar shows when it last synced, **Sign out** forgets everything and revokes the token.
+- **Same numbers as the phone**: the web app uses the same `:shared` domain code (`SafeToSpendCalculator`,
+  `BudgetCalculator`, `PayoffSimulator`, `InsightsCalculator`, ...). `shared/.../snapshot` maps the synced records
+  (uuid references) to the domain models and builds each screen's figures. Four phone settings are not synced (month
+  start day, expected monthly income, extra debt payment, payoff order): enter them once in the web app's Settings
+  (stored in this browser only) to get the same safe-to-spend and payoff figures as the phone.
+- **Code**: module `:web` (Kotlin/Wasm + Compose Multiplatform 1.8.2, `web/src/wasmJsMain`), the WebCrypto
+  implementation of the crypto interface in `shared/src/wasmJsMain`, the pull-only `SyncEngine.pull()` in `:shared`.
+  The texts are copied from the Android `strings.xml` by `web/tools/gen_strings.py`.
+- **Content-Security-Policy** (in `index.html`): this site, `accounts.google.com/gsi` and `www.googleapis.com` only; no
+  analytics or other third parties.
+- **Build and deploy**: `./gradlew :web:wasmJsBrowserDistribution` (output `web/build/dist/wasmJs/productionExecutable`;
+  open it through any static server, for example `npx http-server`). The workflow `.github/workflows/web.yml` builds
+  and deploys it to GitHub Pages on every push to the web branches. **Setup (once)**: Settings -> Pages -> Source =
+  GitHub Actions; if the `github-pages` environment restricts branches, allow the branches listed in `web.yml`. In
+  Google Cloud add an OAuth client of type **Web application** (the client id in the code) and list
+  `https://jalatodeguerra.github.io` as an **Authorized JavaScript origin** (no path, no trailing slash); the
+  `drive.appdata` scope must be on the consent screen.
 
 ## Release build
 
@@ -434,6 +507,8 @@ to the project root (an absolute path also works).
 ```
 ./gradlew assembleDebug
 ./gradlew testDebugUnitTest lintDebug
+./gradlew :shared:jvmTest :shared:compileKotlinWasmJs :web:compileKotlinWasmJs
+./gradlew :web:wasmJsBrowserDistribution   # the web app, see "Web app"
 ```
 
 The debug APK is written to `app/build/outputs/apk/debug/`. For a release build see "Release build".
@@ -450,24 +525,36 @@ Instrumented tests (`app/src/androidTest`, Room migration + balance query) run w
 ## Project structure
 
 ```
+shared/src/commonMain/kotlin/com/pik/app/domain/
+                the pure business logic (Kotlin Multiplatform module `:shared`, targets jvm and wasmJs, no
+                Android): Money, AmountInput (keypad), BalanceCalculator, BalanceCheck, ActivityFilter,
+                DateFormats (Italian / English names written out), Installments, Period, BudgetCalculator,
+                SafeToSpendCalculator, DebtCalculator / DebtPaymentsDue, PayoffSimulator, Apr,
+                RecurrenceCalculator / RecurringPlanner, ReminderTime, InsightsCalculator, DonutMath, CsvExport,
+                LockPolicy. Sync (format, merge, engine, JVM crypto) is in the package com.pik.app.sync. Dates are kotlinx-datetime (`LocalDate`) and `YearMonth` from `DateTime.kt`.
+                Tests: shared/src/commonTest (and jvmTest). The Android app uses the jvm artifact.
+
 app/src/main/java/com/pik/app/
   data/db       Room entities, DAOs, converters, PikDatabase
   data/repo     repositories (the only thing ViewModels talk to)
   data/prefs    DataStore preferences (onboardingComplete, lastUsedAccountId, lastBackupEpochDay,
                 monthStartDay, expectedIncomeCents, extraPerMonthCents, payoffOrder, reminderHour, lockEnabled)
-  domain        pure Kotlin, no Android: Money, AmountInput (keypad), BalanceCalculator, BalanceCheck,
-                ActivityFilter, DateFormats (locale aware), Installments, Period, BudgetCalculator, SafeToSpendCalculator,
-                DebtCalculator / DebtPaymentsDue, PayoffSimulator, Apr, RecurrenceCalculator / RecurringPlanner,
-                ReminderTime, InsightsCalculator, DonutMath, CsvExport, LockPolicy
+  domain/importing  bank file / notification import (CSV, xlsx, notification text), JVM only so it stays here
   lock          AppLock (state, 60 second rule), BiometricAuth (BiometricPrompt wrapper), LockScreen overlay
   backup        backup file model and JSON (de)serialization with validation (org.json only)
   reminders     ReminderWorker (daily notification), ReminderScheduler (WorkManager), ReminderPermissions
+  sync          Sync with Google Drive: SyncManager, RoomRecordStore, DriveStorage, DriveAuthorizer, SyncKeyWrapper,
+                SyncWorker / SyncScheduler (the platform neutral engine and format are in :shared, package sync)
   di            Hilt modules
   ui/theme      colors, fonts, category colors and icons
   ui/components shared composables
   ui/nav        routes, floating bottom bar, nav host
   ui/screens    firstrun, add, activity, home, plan (Plan, budget editor), debts, recurring (list, edit, confirm
                 sheet), insights (screen, charts), settings (incl. licences)
+
+shared/src/commonMain/kotlin/com/pik/app/snapshot/  synced records -> domain models and the figures of each screen
+shared/src/wasmJsMain/                              WebCrypto implementation of the sync crypto
+web/            the web app (Kotlin/Wasm + Compose Multiplatform)
 ```
 
 Layers: Compose screens -> ViewModels (one `StateFlow` UI state per screen) -> repositories -> Room.
@@ -488,7 +575,7 @@ phone language is Italian; existing categories are never renamed.
 - Money is always a `Long` number of **euro cents**. Never `Double` or `Float`.
 - Only EUR. Amounts are shown Italian style with the symbol after: `1.234,56 €`
   (thousands `.`, decimals `,`, non-breaking space, `€`). Formatting is done by hand in
-  `domain/Money.kt` and never depends on the phone's locale.
+  `shared/src/commonMain/kotlin/com/pik/app/domain/Money.kt` and never depends on the phone's locale.
 - A transaction date is a **calendar day** (`java.time.LocalDate`), stored as epoch day.
   It is not a timestamp. Only `createdAt` / `updatedAt` are epoch milliseconds.
 - Account balance is calculated, never stored:
@@ -508,6 +595,26 @@ checks that the rows survived and that the new tables exist and accept rows (for
 default and the three foreign key actions). Every future schema change needs a migration
 and a test like this. After changing an entity, build once so Room writes the new `app/schemas/.../N.json`
 and commit it: the migration tests read it.
+
+### Schema version 7: sync metadata and soft deletes
+
+Preparation for syncing between devices (no sync code yet, nothing changes for the user). Every table that
+holds user data (`accounts`, `categories`, `transactions`, `budgets`, `debts`, `debt_entries`, `recurring_rules`,
+`import_items`, `merchant_rules`) has four more columns: `uuid` (random id, unique, the same on every device;
+the local `Long` keys and foreign keys are unchanged), `updatedAt` (epoch millis of the last change; transactions
+and merchant rules already had it), `deviceId` (the device of the last change) and `deleted` (0/1).
+`MIGRATION_6_7` adds the columns, gives every existing row a random uuid made in SQL and `updatedAt` = the
+migration time, and sets `deviceId` to the placeholder `local`; `LegacyDeviceIdClaimer` replaces the placeholder
+with the real id on the first launch. The device id is a random UUID created once in its own DataStore file
+(`pik_device`, see `PikPreferences.deviceId`), which is excluded from Android backups.
+
+Repositories stamp `updatedAt` / `deviceId` (`SyncStamp`) on every write. A deletion in the app is a **soft delete**
+(`deleted = 1`, the row stays as a tombstone) and every DAO read that feeds the app filters `deleted = 0`; what the
+foreign keys cascaded before (a debt's entries and rule, a category's budgets and merchant rules, the category of a
+recurring rule, the account of an inbox item) is now done by the repositories. Only replacing the whole database from
+a backup file, and nothing else, still uses real deletes. The `getAllWithDeleted()` queries (backup and later sync) are
+the only reads that return tombstones. Backup `formatVersion` 7 writes the four fields for every record (tombstones
+included); files of version 1 to 6 get a new uuid, `updatedAt` = the time of the import, `deleted` = false.
 
 ## Backup
 

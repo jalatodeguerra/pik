@@ -33,7 +33,9 @@ import com.pik.app.domain.BalanceCheck
 import com.pik.app.domain.Money
 import com.pik.app.ui.theme.PikColors
 import java.time.Instant
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.ZoneOffset
 
 /** AlertDialog with explicit colors on every part. [content] is scrollable. */
@@ -173,7 +175,7 @@ fun PikDatePickerDialog(
     onConfirm: (LocalDate) -> Unit,
 ) {
     val pickerState = rememberDatePickerState(
-        initialSelectedDateMillis = initial.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        initialSelectedDateMillis = initial.toJavaLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
     )
     DatePickerDialog(
         onDismissRequest = onDismiss,
@@ -182,7 +184,7 @@ fun PikDatePickerDialog(
                 onClick = {
                     val millis = pickerState.selectedDateMillis
                     if (millis != null) {
-                        onConfirm(Instant.ofEpochMilli(millis).atOffset(ZoneOffset.UTC).toLocalDate())
+                        onConfirm(Instant.ofEpochMilli(millis).atOffset(ZoneOffset.UTC).toLocalDate().toKotlinLocalDate())
                     } else {
                         onDismiss()
                     }

@@ -31,8 +31,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 import javax.inject.Inject
+import com.pik.app.domain.toEpochDay
+import com.pik.app.domain.now
 
 data class SettingsAccount(
     val account: AccountEntity,

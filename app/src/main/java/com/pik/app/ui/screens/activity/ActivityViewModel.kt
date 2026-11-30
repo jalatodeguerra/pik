@@ -22,8 +22,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import java.time.YearMonth
+import kotlinx.datetime.LocalDate
+import com.pik.app.domain.YearMonth
 import javax.inject.Inject
 
 data class DayGroup(val date: LocalDate, val rows: List<TransactionRow>)

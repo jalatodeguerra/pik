@@ -9,7 +9,7 @@ import androidx.room.TypeConverters
         DebtEntity::class, DebtEntryEntity::class, RecurringRuleEntity::class,
         ImportItemEntity::class, MerchantRuleEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -22,6 +22,7 @@ abstract class PikDatabase : RoomDatabase() {
     abstract fun recurringDao(): RecurringDao
     abstract fun importDao(): ImportDao
     abstract fun merchantRuleDao(): MerchantRuleDao
+    abstract fun syncDao(): SyncDao
 
     companion object {
         const val NAME = "pik.db"

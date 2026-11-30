@@ -17,8 +17,8 @@ android {
         applicationId = "com.pik.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.8.0"
+        versionCode = 13
+        versionName = "0.9.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -95,6 +95,9 @@ room {
 }
 
 dependencies {
+    // Pure business logic (money, dates, budgets, payoff, recurrence...), shared with the web app.
+    implementation(project(":shared"))
+
     val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)
     androidTestImplementation(composeBom)
@@ -130,7 +133,12 @@ dependencies {
     implementation(libs.androidx.fragment.ktx)
 
     implementation(libs.androidx.datastore.preferences)
+
+    // Google Identity Services: authorization for the drive.appdata scope (sync). The Drive calls themselves are
+    // plain HTTPS in sync/DriveStorage, so no Google API client library is needed.
+    implementation(libs.play.services.auth)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.datetime)
 
     testImplementation(libs.junit)
     // org.json is only a stub in local unit tests, so use the real implementation there.

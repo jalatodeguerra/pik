@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.time.YearMonth
+import com.pik.app.domain.YearMonth
 import javax.inject.Inject
 
 /** A debt in the list. [orderNumber] is its place in the payoff order (null once it is paid off). */

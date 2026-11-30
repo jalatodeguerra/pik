@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pik.app.data.db.CategoryEntity
 import com.pik.app.data.db.PikDatabase
 import com.pik.app.data.repo.BudgetRepository
+import com.pik.app.data.repo.SyncStamp
 import com.pik.app.domain.CategoryKind
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -25,7 +26,7 @@ class BudgetRepositoryTest {
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, PikDatabase::class.java).build()
-        repo = BudgetRepository(db, db.budgetDao())
+        repo = BudgetRepository(db, db.budgetDao(), SyncStamp({ "test-device" }, { 1_000L }))
     }
 
     @After
@@ -78,7 +79,8 @@ class BudgetRepositoryTest {
     fun deletingCategoryRemovesItsBudgets() = runBlocking {
         val cat = category()
         repo.saveLimitsFrom("2026-11", mapOf(cat to 5_000L, null to 9_000L))
-        db.categoryDao().deleteById(cat)
+        // A real delete (not the soft delete of CategoryRepository): the foreign key still cascades.
+        db.openHelper.writableDatabase.execSQL("DELETE FROM categories WHERE id = $cat")
         val rows = db.budgetDao().getAll()
         assertEquals(1, rows.size)
         assertNull(rows[0].categoryId)

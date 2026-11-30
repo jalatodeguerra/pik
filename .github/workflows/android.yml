@@ -23,12 +23,18 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build, unit test, lint
-        run: ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug
+        run: ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug :shared:jvmTest :shared:compileKotlinWasmJs :web:compileKotlinWasmJs
 
       # Room writes the schema JSON during the build. Fail if it differs from the committed one,
       # and print the generated file so it can be committed.
       - name: Check Room schemas are committed
         run: |
+          # With build caching, the Room plugin's copy task can be NO-SOURCE, so also copy
+          # whatever KSP generated under app/build into app/schemas before comparing.
+          find app/build -path '*room*' -name '*.json' -path '*com.pik.app.data.db.PikDatabase*' -print | while read -r f; do
+            echo "generated: $f"
+            cp "$f" "app/schemas/com.pik.app.data.db.PikDatabase/$(basename "$f")"
+          done
           git add -N app/schemas
           if ! git diff --quiet -- app/schemas; then
             git diff -- app/schemas

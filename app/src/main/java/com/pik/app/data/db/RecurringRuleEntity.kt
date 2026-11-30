@@ -10,7 +10,8 @@ import com.pik.app.domain.RecurrenceUnit
 import com.pik.app.domain.RecurringKind
 import com.pik.app.domain.RecurringRuleFacts
 import com.pik.app.domain.TransactionType
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
+import java.util.UUID
 
 /**
  * A recurring rule: a bill, a subscription, a repeating income or the payment of a debt.
@@ -57,6 +58,7 @@ import java.time.LocalDate
         Index("accountId"),
         Index("categoryId"),
         Index("debtId"),
+        Index(value = ["uuid"], unique = true),
     ],
 )
 data class RecurringRuleEntity(
@@ -80,6 +82,14 @@ data class RecurringRuleEntity(
     val remindDayBefore: Boolean = false,
     val active: Boolean = true,
     val createdAt: Long,
+    /** Permanent id of the record on every device (sync). Local keys and foreign keys stay the Long ids. */
+    val uuid: String = UUID.randomUUID().toString(),
+    /** Epoch millis of the last local change. Stamped by the repositories. */
+    val updatedAt: Long = 0L,
+    /** Id of the device that made the last change (see PikPreferences.deviceId). */
+    val deviceId: String = "",
+    /** Soft delete (tombstone): the row stays so that the deletion can be synced. */
+    @ColumnInfo(defaultValue = "0") val deleted: Boolean = false,
 ) {
     val schedule: RecurrenceSchedule
         get() = RecurrenceSchedule(startDate, intervalCount, intervalUnit, dayOfMonth, endDate, maxOccurrences)
