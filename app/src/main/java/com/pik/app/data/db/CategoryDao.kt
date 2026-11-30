@@ -31,6 +31,9 @@ interface CategoryDao {
     @Query("SELECT COUNT(*) FROM categories WHERE deleted = 0")
     suspend fun count(): Int
 
+    @Query("SELECT COUNT(*) FROM categories")
+    suspend fun countIncludingDeleted(): Int
+
     @Insert
     suspend fun insertAll(categories: List<CategoryEntity>): List<Long>
 

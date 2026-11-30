@@ -409,6 +409,9 @@ read-only web app is described in "Web app"). It is off until you turn it on.
   "Sync now". If Google needs the user again the status says "Google needs you to sign in again".
 - **How conflicts are resolved**: per record, the newest change wins (`updatedAt`; a tie goes to the larger device id).
   Deleted records are kept as tombstones. A record that points to a deleted record brings it back.
+- **Duplicates**: the same account (type and name) or category (kind and name) created on two installs is merged
+  after every sync: the one with the smallest id stays, the other is retired and its transactions, budgets, rules
+  move to it (0.9.2). Default categories have fixed ids, so a reinstall no longer duplicates them.
 - **Not synced**: app settings (month start day, reminder hour, lock...), the backup file and the import app list.
 
 The file format, the merge rule and the sync steps are specified in [docs/sync-format.md](docs/sync-format.md); the

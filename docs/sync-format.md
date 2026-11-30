@@ -148,6 +148,38 @@ this device, keep the record aside (pending) and try again after the next pull. 
 but is deleted, and the incoming record is not a tombstone, undelete the parent (`deleted = false`, `updatedAt` =
 now, `deviceId` = this device) so that it is pushed as a local change.
 
+## Duplicates (natural key merge)
+
+Two installs can create the same account or category with different uuids (reinstall then join, two phones that
+both had data before sync existed, an old backup restored). After applying the pulled records, **every device runs
+the same pure function over all its records** (`SyncDedupe`, shared module), so all converge without coordination:
+
+- Group the **live** records. Accounts: same `type` and same `name`. Categories: same `kind` and same `name`. Names
+  compare trimmed, inner whitespace collapsed, case insensitive. Categories have no parent.
+- Canonical record of a group = smallest `uuid` (plain string compare). The others become tombstones and every
+  **live** record that references one of them (transactions `accountUuid` / `toAccountUuid` / `categoryUuid`,
+  recurring rules, merchant rules, import items, budgets) is changed to the canonical uuid. Changed records are
+  stamped (`updatedAt = max(now, old + 1)`, `deviceId` = this device) so they are pushed like any local change.
+- Account starting balance: the canonical keeps its own. If no live transaction or recurring rule uses the canonical
+  account but another one in the group is used, the canonical takes the starting balance of the most used one (tie:
+  smallest uuid). Balances are never summed (the usual cause is the same opening balance typed twice).
+- The group is archived only if all members are.
+- Budgets that end on the same category and `startPeriod`: keep the one already on the canonical category, else the
+  smallest uuid; the others become tombstones. A tombstone sitting on that slot is brought back with the winner's data
+  (the unique index on category and period includes tombstones).
+- Nothing is hard deleted; a second run changes nothing. A tombstoned duplicate that is brought back by an old live
+  reference is merged again on the next run. Debts are not merged.
+
+The phone does this after every pull and pushes the result. The web app does it in memory after every pull and does
+not push the result by itself (its edits are pushed as before).
+
+### Default categories
+
+The 16 default categories have fixed uuids `de7a0c47-ca7e-4000-8000-<12 digit number>` (1..12 expenses, 101..104
+income, see `DefaultCategoryCatalog`) whatever the language, and are seeded with `updatedAt = 1`, so any edit or
+deletion on any device wins over a seed and two installs never create two copies. They are seeded only when the
+categories table has no row at all.
+
 ## One sync, in this order
 
 1. **List** the folder. No `pik-sync.json`: sync is not set up (or the data was deleted).
@@ -155,7 +187,7 @@ now, `deviceId` = this device) so that it is pushed as a local change.
    apply its records and raise `lastApplied[d]` to `seqs[d]` for every device `d` other than this one. Then, for
    every other device in ascending `seq`, read each `chg_<d>_<seq>.bin` with `seq > lastApplied[d]`, set
    `lastApplied[d] = seq`. If a listed file has vanished, stop with that device (a newer snapshot covers it). Apply
-   all collected records (plus the pending ones) in one transaction.
+   all collected records (plus the pending ones) in one transaction, then run the duplicate merge (below).
 3. **Push.** Take the records this device changed after `lastPushedAt` (`deviceId == own` and `updatedAt >
    lastPushedAt`); on the first sync of a device take every record except those just read unchanged. Write them as
    `chg_<own>_<seq>` with `seq = max(nextSeq, highest own seq on Drive + 1)`, then remember `lastPushedAt` (the
@@ -176,7 +208,9 @@ A GCM tag failure on any file means a wrong key or a damaged file; stop and repo
 
 ## Known limitations
 
-- Both devices seed default categories on first run, so the first sync of a second device with data of its own
-  shows some categories twice. They can be merged by hand (archive or delete one).
+- Duplicates created before the fixed default uuids existed are merged by name only: a default category seeded in
+  Italian on one install and in English on another is not recognised as the same.
+- Restoring a backup on a device with sync on deletes rows without tombstones, so records that are on Drive come back
+  (transactions are not merged by name). Turn sync off before restoring.
 - `updatedAt` comes from each device's clock; a wrong clock wins conflicts it should lose.
 - Changing the passphrase is not supported.

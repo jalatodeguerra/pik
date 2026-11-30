@@ -28,6 +28,8 @@ class SyncEngine(
      * entries of its own device, which are the only copy of its earlier edits until a phone compacts them.
      */
     private val readOwnChanges: Boolean = false,
+    /** Merge duplicate accounts and categories after every pull (see [SyncDedupe]). */
+    private val dedupe: Boolean = true,
 ) {
     /** Everything the pull phase learned, which the push and compact phases continue with. */
     private class Pulled(
@@ -161,6 +163,7 @@ class SyncEngine(
         }
 
         val result = RecordApplier(store, deviceId, now).apply(incoming)
+        if (dedupe) RecordDeduper(store, deviceId, now).run()
         progress = progress.copy(lastApplied = applied, snapshotVersion = snapshotVersion, pending = result.pending)
         stateStore.save(progress)
         return Pulled(progress, files, snapshotFile, changeFiles, incoming, result, pulledFiles)

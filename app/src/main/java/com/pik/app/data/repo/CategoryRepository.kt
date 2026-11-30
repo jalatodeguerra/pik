@@ -31,11 +31,15 @@ class CategoryRepository @Inject constructor(
     /** Every category of both kinds, archived included (names and icons for budgets). */
     fun observeAll(): Flow<List<CategoryEntity>> = dao.observeAll()
 
-    /** Idempotent: only seeds when there are no categories yet. */
+    /**
+     * Idempotent: only seeds when the table has no row at all (deleted ones count: a user who deleted every category
+     * does not get them back). The seeds carry fixed uuids and the minimal updatedAt, so any edit or deletion made
+     * on any device wins over them when synced.
+     */
     suspend fun ensureDefaultCategories() {
-        if (dao.count() == 0) {
+        if (dao.countIncludingDeleted() == 0) {
             val s = stamp.now()
-            dao.insertAll(DefaultCategories.forLocale().map { it.copy(updatedAt = s.at, deviceId = s.deviceId) })
+            dao.insertAll(DefaultCategories.forLocale().map { it.copy(deviceId = s.deviceId) })
         }
     }
 
